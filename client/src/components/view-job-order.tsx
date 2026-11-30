@@ -338,7 +338,6 @@ const ViewJobOrder = ({
                       </span>
                     </div>
                   </div>
-
                 </>
               )}
 
@@ -475,260 +474,281 @@ const ViewJobOrder = ({
 
               {/* JOB ORDER */}
               {showJobTable && (
-              <div
-                className="mb-0.5 text-xs"
-                style={isReprint ? { fontSize: "7pt", lineHeight: "1" } : {}}
-              >
-                <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[6.5pt]">
-                  JOB ORDER
-                </h3>
-                <div className="flex gap-1">
-                  <table
-                    className="w-[42%] border-collapse border-[0.1px] border-black"
-                    style={{
-                      fontSize: isReprint ? "7pt" : "9pt",
-                      lineHeight: "1",
-                    }}
-                  >
-                    <thead>
-                      <tr>
-                        <th className="border-[0.1px] border-black p-px text-left text-[6.5pt]">
-                          Specific Job(s) Request
-                        </th>
-                        <th className="border-[0.1px] border-black p-px text-center w-12 text-[6.5pt] whitespace-nowrap">
-                          Amount
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(() => {
-                        const rows = [];
-                        for (let i = 0; i < maxItems; i++) {
-                          const job = filteredJobs[i];
+                <div
+                  className="mb-0.5 text-xs"
+                  style={isReprint ? { fontSize: "7pt", lineHeight: "1" } : {}}
+                >
+                  <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[6.5pt]">
+                    JOB ORDER
+                  </h3>
+                  <div className="flex gap-1">
+                    <table
+                      className="w-[42%] border-collapse border-[0.1px] border-black"
+                      style={{
+                        fontSize: isReprint ? "7pt" : "9pt",
+                        lineHeight: "1",
+                      }}
+                    >
+                      <thead>
+                        <tr>
+                          <th className="border-[0.1px] border-black p-px text-left text-[6.5pt]">
+                            Specific Job(s) Request
+                          </th>
+                          <th className="border-[0.1px] border-black p-px text-center w-12 text-[6.5pt] whitespace-nowrap">
+                            Amount
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(() => {
+                          const rows = [];
+                          for (let i = 0; i < maxItems; i++) {
+                            const job = filteredJobs[i];
 
-                          if (job) {
-                            const jobLabel = job.category || "";
-                            const jobBrand =
-                              job.part_brand?.toLowerCase() !== "n/a"
-                                ? ` - ${job.part_brand}`
-                                : "";
+                            if (job) {
+                              const jobLabel = job.category || "";
+                              const jobBrand =
+                                job.part_brand?.toLowerCase() !== "n/a"
+                                  ? ` - ${job.part_brand}`
+                                  : "";
 
-                            rows.push(
-                              <tr
-                                key={`job_${i}`}
-                                className="break-inside-avoid"
-                              >
-                                <td
-                                  className="border-[0.1px] border-black align-top"
-                                  style={{ padding: "1px 3px" }}
+                              rows.push(
+                                <tr
+                                  key={`job_${i}`}
+                                  className="break-inside-avoid"
                                 >
-                                  <span className="text-[7.5pt] leading-[1.2] block">
-                                    ✓ {jobLabel}
-                                    {jobBrand}
-                                  </span>
-                                </td>
-                                <td
-                                  className="border-[0.1px] border-black text-left align-top whitespace-nowrap"
-                                  style={{ padding: "1px 3px" }}
+                                  <td
+                                    className="border-[0.1px] border-black align-top"
+                                    style={{ padding: "1px 3px" }}
+                                  >
+                                    <span className="text-[7.5pt] leading-[1.2] block">
+                                      ✓ {jobLabel}
+                                      {jobBrand}
+                                    </span>
+                                  </td>
+                                  <td
+                                    className="border-[0.1px] border-black text-left align-top whitespace-nowrap"
+                                    style={{ padding: "1px 3px" }}
+                                  >
+                                    <span className="text-[7.5pt]">
+                                      {formatCurrency(job.amount)}
+                                    </span>
+                                  </td>
+                                </tr>,
+                              );
+                            } else {
+                              rows.push(
+                                <tr
+                                  key={`job_empty_${i}`}
+                                  className="break-inside-avoid"
                                 >
-                                  <span className="text-[7.5pt]">
-                                    {formatCurrency(job.amount)}
-                                  </span>
-                                </td>
-                              </tr>,
-                            );
-                          } else {
-                            rows.push(
-                              <tr
-                                key={`job_empty_${i}`}
-                                className="break-inside-avoid"
-                              >
-                                <td
-                                  className="border-[0.1px] border-black"
-                                  style={{ padding: "1px 3px", height: "14px" }}
-                                ></td>
-                                <td
-                                  className="border-[0.1px] border-black"
-                                  style={{ padding: "1px 3px", height: "14px" }}
-                                ></td>
-                              </tr>,
-                            );
+                                  <td
+                                    className="border-[0.1px] border-black"
+                                    style={{
+                                      padding: "1px 3px",
+                                      height: "14px",
+                                    }}
+                                  ></td>
+                                  <td
+                                    className="border-[0.1px] border-black"
+                                    style={{
+                                      padding: "1px 3px",
+                                      height: "14px",
+                                    }}
+                                  ></td>
+                                </tr>,
+                              );
+                            }
                           }
-                        }
-                        return rows;
-                      })()}
-                      {isLastPage && (
-<tr key="totals">
-                        <td className="border-b border-black p-0.5 font-semibold text-[7.5pt]">
-                          Total Labor Cost:
-                        </td>
-                        <td className="border-b border-black p-0.5 font-semibold text-[7.5pt] whitespace-nowrap">
-                          {phpCurrency(jobTotal)}
-                        </td>
-                      </tr>
-)}
-                    </tbody>
-                  </table>
+                          return rows;
+                        })()}
+                        {isLastPage && (
+                          <tr key="totals">
+                            <td className="border-b border-black p-0.5 font-semibold text-[7.5pt]">
+                              Total Labor Cost:
+                            </td>
+                            <td className="border-b border-black p-0.5 font-semibold text-[7.5pt] whitespace-nowrap">
+                              {phpCurrency(jobTotal)}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
 
-                  <table
-                    className="w-[58%] border-collapse border-[0.1px] border-black"
-                    style={{
-                      fontSize: isReprint ? "6pt" : "9pt",
-                      lineHeight: "1",
-                      tableLayout: "fixed",
-                    }}
-                  >
-                    <colgroup>
-                      <col style={{ width: "27%" }} />
-                      <col style={{ width: "9%" }} />
-                      <col style={{ width: "42%" }} />
-                      <col style={{ width: "22%" }} />
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th className="border-[0.1px] border-black p-px text-left text-[7.5pt]">
-                          Parts Used
-                        </th>
-                        <th className="border-[0.1px] border-black p-px text-center text-[7.5pt] whitespace-nowrap">
-                          Qty
-                        </th>
-                        <th className="border-[0.1px] border-black p-px text-left text-[7.5pt]">
-                          Brand / Part No.
-                        </th>
-                        <th className="border-[0.1px] border-black p-px text-center text-[7.5pt] whitespace-nowrap">
-                          Amount
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(() => {
-                        const rows = [];
-                        for (let i = 0; i < maxItems; i++) {
-                          const part = filteredParts[i];
+                    <table
+                      className="w-[58%] border-collapse border-[0.1px] border-black"
+                      style={{
+                        fontSize: isReprint ? "6pt" : "9pt",
+                        lineHeight: "1",
+                        tableLayout: "fixed",
+                      }}
+                    >
+                      <colgroup>
+                        <col style={{ width: "27%" }} />
+                        <col style={{ width: "9%" }} />
+                        <col style={{ width: "42%" }} />
+                        <col style={{ width: "22%" }} />
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th className="border-[0.1px] border-black p-px text-left text-[7.5pt]">
+                            Parts Used
+                          </th>
+                          <th className="border-[0.1px] border-black p-px text-center text-[7.5pt] whitespace-nowrap">
+                            Qty
+                          </th>
+                          <th className="border-[0.1px] border-black p-px text-left text-[7.5pt]">
+                            Brand / Part No.
+                          </th>
+                          <th className="border-[0.1px] border-black p-px text-center text-[7.5pt] whitespace-nowrap">
+                            Amount
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(() => {
+                          const rows = [];
+                          for (let i = 0; i < maxItems; i++) {
+                            const part = filteredParts[i];
 
-                          if (part) {
-                            const partDetail = formatPartDetail(part);
+                            if (part) {
+                              const partDetail = formatPartDetail(part);
 
-                            rows.push(
-                              <tr
-                                key={`part_${i}`}
-                                className="break-inside-avoid"
-                              >
-                                <td
-                                  className="border-[0.1px] border-black align-top"
-                                  style={{ padding: "1px 3px" }}
+                              rows.push(
+                                <tr
+                                  key={`part_${i}`}
+                                  className="break-inside-avoid"
                                 >
-                                  <span className="text-[7.5pt] leading-[1.2] block">
-                                    ✓ {part.category}
-                                  </span>
-                                </td>
-                                <td
-                                  className="border-[0.1px] border-black text-center align-top whitespace-nowrap"
-                                  style={{ padding: "1px 3px" }}
+                                  <td
+                                    className="border-[0.1px] border-black align-top"
+                                    style={{ padding: "1px 3px" }}
+                                  >
+                                    <span className="text-[7.5pt] leading-[1.2] block">
+                                      ✓ {part.category}
+                                    </span>
+                                  </td>
+                                  <td
+                                    className="border-[0.1px] border-black text-center align-top whitespace-nowrap"
+                                    style={{ padding: "1px 3px" }}
+                                  >
+                                    <span className="text-[7.5pt]">
+                                      {part?.quantity || ""}
+                                    </span>
+                                  </td>
+                                  <td
+                                    className="border-[0.1px] border-black text-left align-top overflow-hidden"
+                                    style={{ padding: "1px 3px" }}
+                                  >
+                                    <span className="text-[7.5pt] leading-[1.2] block ">
+                                      {partDetail || ""}
+                                    </span>
+                                  </td>
+                                  <td
+                                    className="border-[0.1px] border-black text-left align-top whitespace-nowrap"
+                                    style={{ padding: "1px 3px" }}
+                                  >
+                                    <span className="text-[7.5pt]">
+                                      {formatCurrency(part?.amount)}
+                                    </span>
+                                  </td>
+                                </tr>,
+                              );
+                            } else {
+                              rows.push(
+                                <tr
+                                  key={`part_empty_${i}`}
+                                  className="break-inside-avoid"
                                 >
-                                  <span className="text-[7.5pt]">
-                                    {part?.quantity || ""}
-                                  </span>
-                                </td>
-                                <td
-                                  className="border-[0.1px] border-black text-left align-top overflow-hidden"
-                                  style={{ padding: "1px 3px" }}
-                                >
-                                  <span className="text-[7.5pt] leading-[1.2] block ">
-                                    {partDetail || ""}
-                                  </span>
-                                </td>
-                                <td
-                                  className="border-[0.1px] border-black text-left align-top whitespace-nowrap"
-                                  style={{ padding: "1px 3px" }}
-                                >
-                                  <span className="text-[7.5pt]">
-                                    {formatCurrency(part?.amount)}
-                                  </span>
-                                </td>
-                              </tr>,
-                            );
-                          } else {
-                            rows.push(
-                              <tr
-                                key={`part_empty_${i}`}
-                                className="break-inside-avoid"
-                              >
-                                <td
-                                  className="border-[0.1px] border-black"
-                                  style={{ padding: "1px 3px", height: "14px" }}
-                                ></td>
-                                <td
-                                  className="border-[0.1px] border-black"
-                                  style={{ padding: "1px 3px", height: "14px" }}
-                                ></td>
-                                <td
-                                  className="border-[0.1px] border-black"
-                                  style={{ padding: "1px 3px", height: "14px" }}
-                                ></td>
-                                <td
-                                  className="border-[0.1px] border-black"
-                                  style={{ padding: "1px 3px", height: "14px" }}
-                                ></td>
-                              </tr>,
-                            );
+                                  <td
+                                    className="border-[0.1px] border-black"
+                                    style={{
+                                      padding: "1px 3px",
+                                      height: "14px",
+                                    }}
+                                  ></td>
+                                  <td
+                                    className="border-[0.1px] border-black"
+                                    style={{
+                                      padding: "1px 3px",
+                                      height: "14px",
+                                    }}
+                                  ></td>
+                                  <td
+                                    className="border-[0.1px] border-black"
+                                    style={{
+                                      padding: "1px 3px",
+                                      height: "14px",
+                                    }}
+                                  ></td>
+                                  <td
+                                    className="border-[0.1px] border-black"
+                                    style={{
+                                      padding: "1px 3px",
+                                      height: "14px",
+                                    }}
+                                  ></td>
+                                </tr>,
+                              );
+                            }
                           }
-                        }
-                        return rows;
-                      })()}
+                          return rows;
+                        })()}
 
-                      {isLastPage && (
-<tr key="totals">
-                        <td
-                          className="border-b border-black p-0.5 font-semibold text-[7.5pt] "
-                          colSpan={3}
+                        {isLastPage && (
+                          <tr key="totals">
+                            <td
+                              className="border-b border-black p-0.5 font-semibold text-[7.5pt] "
+                              colSpan={3}
+                            >
+                              Total Parts Cost:
+                            </td>
+                            <td className="border-b border-black p-0.5 font-semibold text-[7.5pt] whitespace-nowrap">
+                              {phpCurrency(partsTotal)}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {isLastPage && (
+                    <>
+                      <div className="flex justify-between items-center border-[0.1px] border-black border-t-0 py-0.5">
+                        <div
+                          className="font-bold ml-1"
+                          style={{ fontSize: "10pt" }}
                         >
-                          Total Parts Cost:
-                        </td>
-                        <td className="border-b border-black p-0.5 font-semibold text-[7.5pt] whitespace-nowrap">
-                          {phpCurrency(partsTotal)}
-                        </td>
-                      </tr>
-)}
-                    </tbody>
-                  </table>
-                </div>
-
-                {isLastPage && (
-                  <>
-                    <div className="flex justify-between items-center border-[0.1px] border-black border-t-0 py-0.5">
-                      <div className="font-bold ml-1" style={{ fontSize: "10pt" }}>
-                        Grand Total: {phpCurrency(grandTotal)}
+                          Grand Total: {phpCurrency(grandTotal)}
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="py-1">
-                      <span className="font-bold mr-2">
-                        Your Next Service Schedule is:
-                      </span>
-                      <span className="underline inline-block">
-                        {formatDate(
-                          data.nextScheduleDate || data.next_schedule_date,
-                        ) || "N/A"}
-                      </span>
-                      <span> or </span>
-                      <span className="underline inline-block">
-                        {data.nextScheduleKms ||
-                          data.next_schedule_kms ||
-                          "N/A"}
-                      </span>
-                      <span> kms (whichever comes first)</span>
-                    </div>
+                      <div className="py-1">
+                        <span className="font-bold mr-2">
+                          Your Next Service Schedule is:
+                        </span>
+                        <span className="underline inline-block">
+                          {formatDate(
+                            data.nextScheduleDate || data.next_schedule_date,
+                          ) || "N/A"}
+                        </span>
+                        <span> or </span>
+                        <span className="underline inline-block">
+                          {data.nextScheduleKms ||
+                            data.next_schedule_kms ||
+                            "N/A"}
+                        </span>
+                        <span> kms (whichever comes first)</span>
+                      </div>
 
-                    <div className="flex mt-1">
-                      <span className="font-bold mr-2">General Remarks:</span>
-                      <span className="underline flex-1">
-                        {data.general_remarks || "N/A"}
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
+                      <div className="flex mt-1">
+                        <span className="font-bold mr-2">General Remarks:</span>
+                        <span className="underline flex-1">
+                          {data.general_remarks || "N/A"}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
 
               {/* Signatures */}
@@ -812,12 +832,14 @@ const ViewJobOrder = ({
                   </div>
 
                   {/* Footer Note */}
-                  <p className="mt-1 text-center text-red-600 font-bold text-lg">
-                    {data.status === "cancelled" ? "CANCELLED" : ""}
+                  <p className="absolute inset-0 flex justify-center items-center pointer-events-none z-10">
+                    <span className="text-7xl font-extrabold text-[#DC2626] -rotate-45 opacity-40">
+                      {data.status === "cancelled" ? "CANCELLED" : ""}
+                    </span>
                   </p>
 
                   <p
-                    className="mt-0.5 text-center text-black"
+                    className="mt-0.5 text-center text-[#DC2626]"
                     style={{ fontSize: "8pt" }}
                   >
                     {data.reason_for_cancellation
