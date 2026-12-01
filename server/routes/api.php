@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\Admin\TicketCategoryController;
 use App\Http\Controllers\Api\TicketController;
 use App\Http\Controllers\Api\UsersController;
 use App\Http\Controllers\Api\UserDashboardController;
+use App\Http\Controllers\Api\BranchPersonnelController;
 use App\Models\JobOrder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -106,6 +107,10 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::post('add-receipt/{job_order}', 'addReceipt');
             Route::post('create-job-order', 'store');
         });
+        Route::controller(BranchPersonnelController::class)->group(function () {
+            Route::get('branch-personnel', 'index');
+        });
+        
         Route::get('branch-mechanics', [MechanicController::class, 'branchMechanic']);
         Route::get('branch-stats', [UserDashboardController::class, 'index']);
         Route::get('get-job-order-number', function () {
