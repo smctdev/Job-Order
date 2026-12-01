@@ -286,6 +286,7 @@ const TrimotorsJobOrderForm = () => {
   const [jobOrderNumber, setJobOrderNumber] = useState("");
   const [transactionCode, setTransactionCode] = useState("");
   const [dealersName, setDealersName] = useState("");
+  const [branchPersonnel, setBranchPersonnel] = useState<any>([]);
   const [mechanics, setMechanics] = useState<any>([]);
   const [otherRemarks, setOtherRemarks] = useState("");
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
@@ -321,12 +322,14 @@ const TrimotorsJobOrderForm = () => {
         partNumbers,
         customersData,
         dealersNames,
+        branchPersonnel,
       ] = await Promise.all([
         api.get("/branch-mechanics"),
         api.get("/get-job-order-number"),
         api.get("/all-part-numbers"),
         api.get("/all-customers"),
         api.get("/all-dealers-names"),
+        api.get("branch-personnel"),
       ]);
       if (branchMechanics.status === 200) {
         setMechanics(branchMechanics.data.data);
@@ -348,12 +351,37 @@ const TrimotorsJobOrderForm = () => {
       if (dealersNames.status === 200) {
         setDealers(dealersNames.data.data);
       }
+
+      if (branchPersonnel.status === 200) {
+        setBranchPersonnel(branchPersonnel.data);
+      }
+
     } catch (error) {
       console.error(error);
     } finally {
       setIsLoadingDatas(false);
     }
   };
+
+
+  const serviceAdvisorOptions = useMemo<string[]>(() => {
+    const rawList = branchPersonnel?.data?.service_advisor;
+    if (!Array.isArray(rawList)) return [];
+
+    return rawList
+      .map((item: unknown) => (typeof item === "string" ? item.trim() : ""))
+      .filter(Boolean);
+  }, [branchPersonnel]);
+
+  const branchManagerOptions = useMemo<string[]>(() => {
+    const rawList = branchPersonnel?.data?.branch_managers;
+    if (!Array.isArray(rawList)) return [];
+
+    return rawList
+      .map((item: unknown) => (typeof item === "string" ? item.trim() : ""))
+      .filter(Boolean);
+  }, [branchPersonnel]);
+  
 
   // Lightweight fetch: only the next JO number + transaction code. Used after
   // Preview and after print, so mechanics and part numbers are not reloaded
@@ -1312,6 +1340,8 @@ const TrimotorsJobOrderForm = () => {
                   setSignatures={setSignatures}
                   receiptNumber={receiptNumber}
                   setReceiptNumber={setReceiptNumber}
+                  serviceAdvisorOptions={serviceAdvisorOptions}
+                  branchManagerOptions={branchManagerOptions}
                 />
                 {/* Submit Button */}
                 <div className="flex items-center justify-end gap-4">
