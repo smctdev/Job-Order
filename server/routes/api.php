@@ -65,6 +65,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::delete('manage-job-order-detail/{job_order_detail}/delete', 'destroy');
         });
         Route::controller(TicketController::class)->group(function () {
+            Route::get('/tickets/pending-count', 'pendingCount');
             Route::patch('/tickets/{ticket}/{title}', 'updateTicketStatus');
             Route::patch('/tickets/add-note/{ticket}/add-note', 'addNoteToTicket');
             Route::delete('/notes/{note}/delete', 'deleteNote');

@@ -320,10 +320,9 @@ class TicketService
         return $message;
     }
 
-    public function countPendingTickets(User $user): int{
+    public function countPendingTickets(): int{
         return Ticket::query()
         ->where('status', TicketStatus::PENDING)
-        ->when(!$user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
         ->count();
     }
 }

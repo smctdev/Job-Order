@@ -10,6 +10,7 @@ use App\Http\Requests\UpdateTicketRejectedReasonRequest;
 use App\Models\Ticket;
 use App\Models\TicketNote;
 use App\Services\TicketService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class TicketController extends Controller
@@ -159,5 +160,12 @@ class TicketController extends Controller
     public function exportReports(TicketService $service)
     {
         return response()->json(['data' => $service->exportReports()]);
+    }
+
+    public function pendingCount(): JsonResponse
+    {
+        return response()->json([
+            'total_pending_tickets' => $this->ticketService->countPendingTickets(),
+        ], 200);
     }
 }
