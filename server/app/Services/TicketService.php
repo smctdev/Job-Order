@@ -10,6 +10,7 @@ use App\Models\TicketCategory;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use App\Models\User;
 
 class TicketService
 {
@@ -317,5 +318,12 @@ class TicketService
             ->log($message);
 
         return $message;
+    }
+
+    public function countPendingTickets(User $user): int{
+        return Ticket::query()
+        ->where('status', TicketStatus::PENDING)
+        ->when(!$user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+        ->count();
     }
 }
