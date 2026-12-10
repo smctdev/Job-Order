@@ -57,6 +57,7 @@ import { getJobOrderPrintPageCount } from "@/utils/job-order-pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import TableLoader from "@/components/table-loader";
 import CreateTicket from "@/components/tickets/create";
+import ViewTicket from "../../components/tickets/view";
 import {
   Tooltip,
   TooltipContent,
@@ -79,6 +80,8 @@ interface NotificationItem {
     title?: string;
     message?: string;
     description?: string;
+    ticket_id?: string | number;
+    ticket_code?: string;
     [key: string]: any;
   };
   title?: string;
@@ -111,6 +114,10 @@ const Dashboard = () => {
   const [isMechanicOpen, setIsMechanicOpen] = useState<boolean>(false);
   const [isOpenTickets, setIsOpenTickets] = useState<boolean>(false);
   const [isOpenCreateTicket, setIsOpenCreateTicket] = useState<boolean>(false);
+  const [isViewTicketOpen, setIsViewTicketOpen] = useState<boolean>(false);
+  const [selectedTicketId, setSelectedTicketId] = useState<
+    string | number | null
+  >(null);
   const [isNotificationOpen, setIsNotificationOpen] = useState<boolean>(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -216,25 +223,33 @@ const Dashboard = () => {
     }
   };
 
-  const handleMarkAsRead = async (item: NotificationItem) => {
-    if (item.read_at) return;
+  const handleNotificationClick = async (item: NotificationItem) => {
+    if (!item.read_at) {
+      const readTimestamp = new Date().toISOString();
 
-    const readTimestamp = new Date().toISOString();
+      setNotifications((prev) =>
+        prev.map((notif) =>
+          notif.id === item.id ? { ...notif, read_at: readTimestamp } : notif,
+        ),
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
 
-    setNotifications((prev) =>
-      prev.map((notif) =>
-        notif.id === item.id ? { ...notif, read_at: readTimestamp } : notif,
-      ),
-    );
-    setUnreadCount((prev) => Math.max(0, prev - 1));
+      try {
+        await api.patch(`/notifications/${item.id}/read`);
+        fetchUnreadCount();
+      } catch (err) {
+        console.error("Failed to mark notification as read:", err);
+        fetchNotifications();
+        fetchUnreadCount();
+      }
+    }
 
-    try {
-      await api.patch(`/notifications/${item.id}/read`);
-      fetchUnreadCount();
-    } catch (err) {
-      console.error("Failed to mark notification as read:", err);
-      fetchNotifications();
-      fetchUnreadCount();
+    const ticketId = item.data?.ticket_id;
+    setIsNotificationOpen(false);
+
+    if (ticketId) {
+      setSelectedTicketId(ticketId);
+      setIsViewTicketOpen(true);
     }
   };
 
@@ -893,7 +908,7 @@ const Dashboard = () => {
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => handleMarkAsRead(item)}
+                            onClick={() => handleNotificationClick(item)}
                             className={`w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors flex items-start gap-3 cursor-pointer ${
                               isUnread ? "bg-blue-50/50" : "bg-white"
                             }`}
@@ -1519,6 +1534,13 @@ const Dashboard = () => {
         fetchData={fetchData}
         selectedData={selectedData}
         fetchDashboardData={fetchDashboardData}
+      />
+      <ViewTicket
+        isOpen={isViewTicketOpen}
+        setIsOpen={setIsViewTicketOpen}
+        id={selectedTicketId}
+        fetchDataProp={fetchData}
+        setId={setSelectedTicketId}
       />
     </>
   );
