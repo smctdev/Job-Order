@@ -320,6 +320,7 @@ class TicketService
         return $message;
     }
 
+    
     public function countPendingTickets(): int{
         return Ticket::query()
         ->where('status', TicketStatus::PENDING)
