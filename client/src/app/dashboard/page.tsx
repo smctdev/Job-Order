@@ -17,6 +17,8 @@ import {
   TableOfContents,
   UserCog,
   Tags,
+  Bell,
+  CheckCheck,
 } from "lucide-react";
 import { FaCheckCircle, FaCircleNotch } from "react-icons/fa";
 import DataTable from "react-data-table-component";
@@ -28,7 +30,7 @@ import {
   ModalFooter,
   ModalHeader,
 } from "@/components/ui/modal";
-import { Activity, useEffect, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useRef, useState } from "react";
 import Input from "@/components/ui/input";
 import withAuthPage from "@/lib/hoc/with-auth-page";
 import { FaFileExcel, FaRotateRight } from "react-icons/fa6";
@@ -68,6 +70,22 @@ import {
 } from "@/components/ui/hover-card";
 import { EMPLOYEE_ACCESS } from "@/lib/permissions";
 
+interface NotificationItem {
+  id: string | number;
+  type?: string;
+  read_at?: string | null;
+  created_at?: string | null;
+  data?: {
+    title?: string;
+    message?: string;
+    description?: string;
+    [key: string]: any;
+  };
+  title?: string;
+  description?: string;
+  message?: string;
+}
+
 const Dashboard = () => {
   const {
     data: jobOrders,
@@ -93,6 +111,12 @@ const Dashboard = () => {
   const [isMechanicOpen, setIsMechanicOpen] = useState<boolean>(false);
   const [isOpenTickets, setIsOpenTickets] = useState<boolean>(false);
   const [isOpenCreateTicket, setIsOpenCreateTicket] = useState<boolean>(false);
+  const [isNotificationOpen, setIsNotificationOpen] = useState<boolean>(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [isLoadingNotifications, setIsLoadingNotifications] =
+    useState<boolean>(false);
+  const [isMarkingAllRead, setIsMarkingAllRead] = useState<boolean>(false);
   const [topJobOrders, setTopJobOrders] = useState<
     {
       category: string;
@@ -107,6 +131,7 @@ const Dashboard = () => {
   const createRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const createButtonRef = useRef<HTMLButtonElement>(null);
+  const notificationRef = useRef<HTMLDivElement>(null);
   const { user, handleLogout: handleLogoutUser } = useAuth();
   const [isChecking, setIsChecking] = useState<boolean>(false);
   const [isExport, setIsExport] = useState<boolean>(false);
@@ -134,6 +159,132 @@ const Dashboard = () => {
   } | null>(null);
   const [isLoadingStats, setIsLoading] = useState<boolean>(true);
   const [dataStats, setData] = useState<any>([]);
+
+  const fetchUnreadCount = useCallback(async () => {
+    try {
+      const response = await api.get("/notifications/unread-count");
+      const count =
+        response?.data?.unread_count ??
+        response?.data?.count ??
+        response?.data?.data?.unread_count ??
+        response?.data?.data ??
+        0;
+      setUnreadCount(Number(count) || 0);
+    } catch (err) {
+      console.error("Failed to fetch unread notifications count:", err);
+    }
+  }, []);
+
+  const fetchNotifications = useCallback(async () => {
+    setIsLoadingNotifications(true);
+    try {
+      const response = await api.get("/notifications");
+      const rawData = response?.data?.data;
+      const list: NotificationItem[] = Array.isArray(rawData)
+        ? rawData
+        : Array.isArray(rawData?.data)
+          ? rawData.data
+          : Array.isArray(response?.data)
+            ? response.data
+            : [];
+
+      setNotifications(list);
+
+      if (typeof response?.data?.unread_count === "number") {
+        setUnreadCount(response.data.unread_count);
+      } else {
+        setUnreadCount(list.filter((item) => !item.read_at).length);
+      }
+    } catch (err) {
+      console.error("Failed to fetch notifications:", err);
+    } finally {
+      setIsLoadingNotifications(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchUnreadCount();
+    fetchNotifications();
+  }, [fetchUnreadCount, fetchNotifications, isRefresh]);
+
+  const handleToggleNotificationDropdown = () => {
+    const nextState = !isNotificationOpen;
+    setIsNotificationOpen(nextState);
+    if (nextState) {
+      fetchNotifications();
+      fetchUnreadCount();
+    }
+  };
+
+  const handleMarkAsRead = async (item: NotificationItem) => {
+    if (item.read_at) return;
+
+    const readTimestamp = new Date().toISOString();
+
+    setNotifications((prev) =>
+      prev.map((notif) =>
+        notif.id === item.id ? { ...notif, read_at: readTimestamp } : notif,
+      ),
+    );
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+
+    try {
+      await api.patch(`/notifications/${item.id}/read`);
+      fetchUnreadCount();
+    } catch (err) {
+      console.error("Failed to mark notification as read:", err);
+      fetchNotifications();
+      fetchUnreadCount();
+    }
+  };
+
+  const handleMarkAllAsRead = async () => {
+    if (unreadCount === 0 || isMarkingAllRead) return;
+
+    setIsMarkingAllRead(true);
+    const readTimestamp = new Date().toISOString();
+
+    try {
+      await api.patch("/notifications/read-all");
+      setNotifications((prev) =>
+        prev.map((notif) => ({
+          ...notif,
+          read_at: notif.read_at || readTimestamp,
+        })),
+      );
+      setUnreadCount(0);
+    } catch (err) {
+      console.error("Failed to mark all notifications as read:", err);
+      toast.error("Failed to mark all notifications as read.");
+    } finally {
+      setIsMarkingAllRead(false);
+    }
+  };
+
+  const getNotificationTitle = (item: NotificationItem) =>
+    item.data?.title || item.title || "Notification";
+
+  const getNotificationDescription = (item: NotificationItem) =>
+    item.data?.message || item.data?.description || item.message || item.description || "";
+
+  const getNotificationTime = (item: NotificationItem) =>
+    item.created_at ? diffForHumans(item.created_at) : "";
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        notificationRef.current &&
+        !notificationRef.current.contains(event.target as Node)
+      ) {
+        setIsNotificationOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
 
   useEffect(() => {
     fetchDashboardData();
@@ -198,11 +349,6 @@ const Dashboard = () => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
 
-      // Ignore clicks inside SweetAlert2 popups (e.g. the "Print Rest
-      // Items?" confirm dialog). SweetAlert2 renders via a portal
-      // outside modalRef/buttonRef, so without this guard confirming
-      // that dialog was mistakenly treated as an "outside click" and
-      // wiped viewData mid-print, breaking subsequent print pages.
       if (target.closest(".swal2-container")) {
         return;
       }
@@ -684,14 +830,125 @@ const Dashboard = () => {
               </p>
             </div>
           </div>
-          <Button
-            type="button"
-            onClick={handleLogout}
-            className="bg-red-500 hover:bg-red-600 border border-white/30 text-white font-medium py-5 px-4 rounded-lg flex items-center gap-2 shrink-0"
-          >
-            <LogOut className="w-4 h-4" />
-            Logout
-          </Button>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Notification Bell & Dropdown */}
+            <div className="relative" ref={notificationRef}>
+              <button
+                type="button"
+                aria-label="Notifications"
+                onClick={handleToggleNotificationDropdown}
+                className="relative bg-white/15 hover:bg-white/25 border border-white/30 text-white py-2.5 px-3 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadCount > 0 && (
+                  <span className="-top-1.5 -right-1.5 absolute min-w-5 h-5 px-1 rounded-full bg-amber-400 text-gray-900 text-[11px] font-bold flex items-center justify-center shadow">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {isNotificationOpen && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white text-gray-800 rounded-xl shadow-2xl border border-gray-100 z-50 overflow-hidden">
+                  <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between bg-gray-50/80">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-sm text-gray-800">
+                        Notifications
+                      </span>
+                      {unreadCount > 0 && (
+                        <span className="text-xs font-semibold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
+                          {unreadCount} new
+                        </span>
+                      )}
+                    </div>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={isMarkingAllRead}
+                        onClick={handleMarkAllAsRead}
+                        className="text-xs font-medium text-blue-600 hover:text-blue-700 disabled:opacity-50 flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        {isMarkingAllRead ? "Marking..." : "Mark all read"}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                    {isLoadingNotifications ? (
+                      <div className="py-8 px-4 flex items-center justify-center gap-2 text-gray-400">
+                        <Spinner />
+                        <span className="text-xs font-medium">
+                          Loading notifications...
+                        </span>
+                      </div>
+                    ) : notifications.length > 0 ? (
+                      notifications.map((item) => {
+                        const isUnread = !item.read_at;
+                        const title = getNotificationTitle(item);
+                        const description = getNotificationDescription(item);
+                        const time = getNotificationTime(item);
+
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleMarkAsRead(item)}
+                            className={`w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors flex items-start gap-3 cursor-pointer ${
+                              isUnread ? "bg-blue-50/50" : "bg-white"
+                            }`}
+                          >
+                            <span
+                              className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
+                                isUnread ? "bg-blue-600" : "bg-gray-300"
+                              }`}
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <p
+                                  className={`text-xs truncate ${
+                                    isUnread
+                                      ? "font-bold text-gray-900"
+                                      : "font-semibold text-gray-700"
+                                  }`}
+                                >
+                                  {title}
+                                </p>
+                                {time && (
+                                  <span className="text-[11px] text-gray-400 shrink-0">
+                                    {time}
+                                  </span>
+                                )}
+                              </div>
+                              {description && (
+                                <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">
+                                  {description}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <div className="py-8 px-4 text-center text-gray-400">
+                        <Bell className="w-6 h-6 mx-auto mb-1.5 opacity-60" />
+                        <p className="text-xs font-medium">No notifications</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <Button
+              type="button"
+              onClick={handleLogout}
+              className="bg-red-500 hover:bg-red-600 border border-white/30 text-white font-medium py-5 px-4 rounded-lg flex items-center gap-2 shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+              Logout
+            </Button>
+          </div>
         </div>
 
         {/* Stats Cards */}
