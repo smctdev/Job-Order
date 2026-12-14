@@ -101,25 +101,54 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
           }
 
           @media print {
-            html,
-            body {
-              width: 8.5in;
-              margin: 0;
-              padding: 0;
-              background: #fff;
+            * {
+              box-sizing: border-box !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
             }
 
-            .swal2-container,
-            .swal2-backdrop-show,
-            [data-radix-popper-content-wrapper] {
+            /* 1. Completely remove non-print UI (modals, sidebars, backdrops) from layout flow */
+            body *:not(:has(.print-sheets-container)):not(.print-sheets-container):not(.print-sheets-container *) {
               display: none !important;
             }
 
+            /* 2. Neutralize any parent modal/dialog constraints wrapping .print-sheets-container */
+            html,
+            body,
+            body *:has(.print-sheets-container) {
+              position: static !important;
+              display: block !important;
+              width: 8.5in !important;
+              max-width: 8.5in !important;
+              min-width: 8.5in !important;
+              height: auto !important;
+              max-height: none !important;
+              min-height: 0 !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              border: none !important;
+              transform: none !important;
+              overflow: visible !important;
+              background: #fff !important;
+            }
+
+            .print-sheets-container {
+              display: block !important;
+              width: 8.5in !important;
+              margin: 0 !important;
+              padding: 0 !important;
+            }
+
+            /* 3. Each physical Letter portrait page */
             .print-sheet {
-              position: relative;
-              width: 8.5in;
-              height: 11in;
-              overflow: hidden;
+              position: relative !important;
+              display: flex !important;
+              flex-direction: column !important;
+              width: 8.5in !important;
+              height: 11in !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              overflow: hidden !important;
               break-after: page;
               page-break-after: always;
             }
@@ -129,31 +158,40 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
               page-break-after: auto;
             }
 
+            /* 4. Top & bottom half-sheets (each 8.5in x 5.5in) centered via Flexbox */
             .jo-rotate-wrapper {
-              position: relative;
-              width: 8.5in;
-              height: 5.45in;
-              margin: 0;
-              padding: 0;
-              page-break-inside: avoid;
+              position: relative !important;
+              display: flex !important;
+              align-items: center !important;
+              justify-content: center !important;
+              width: 8.5in !important;
+              height: 5.5in !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              overflow: hidden !important;
               break-inside: avoid;
+              page-break-inside: avoid;
             }
 
             .jo-rotate-wrapper:first-child {
-              border-bottom: 1px dashed #000;
+              border-bottom: 1px dashed #000 !important;
             }
 
+            /* 5. Rotate around center: 5.1in x 8.1in becomes 8.1in wide x 5.1in tall (0.2in margin all around) */
             .jo-rotate-content {
-              position: absolute;
-              top: 0.1in;
-              left: 8.3in;
-              width: 5.22in !important;
-              max-width: 5.22in !important;
-              min-width: 5.22in !important;
+              position: relative !important;
+              top: auto !important;
+              left: auto !important;
+              flex-shrink: 0 !important;
+              width: 5.1in !important;
+              min-width: 5.1in !important;
+              max-width: 5.1in !important;
               height: 8.1in !important;
               min-height: 8.1in !important;
-              transform: rotate(90deg);
-              transform-origin: top left;
+              max-height: 8.1in !important;
+              margin: 0 !important;
+              transform: rotate(90deg) !important;
+              transform-origin: center center !important;
             }
           }
 
