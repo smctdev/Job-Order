@@ -139,60 +139,16 @@ const Dashboard = () => {
     fetchDashboardData();
   }, [isRefresh]);
 
-  useEffect(() => {
-    if (!isReprint) return;
+useEffect(() => {
+  if (!isReprint || !viewData) return;
 
-    const totalPages = getJobOrderPrintPageCount(viewData);
+  const timer = setTimeout(() => {
+    window.print();
+    setIsReprint(false);
+  }, 150);
 
-    window.onafterprint = () => {
-      const nextPage = printPage + 1;
-
-      if (nextPage < totalPages) {
-        Swal.fire({
-          icon: "info",
-          title: "Print Rest Items",
-          text: `Are you sure you want to print the rest of the items? (Page ${nextPage + 1} of ${totalPages})`,
-          confirmButtonText: "Yes",
-          confirmButtonColor: "#3085d6",
-          showCancelButton: true,
-          cancelButtonText: "No",
-          allowOutsideClick: false,
-        }).then((result) => {
-          if (result.isConfirmed) {
-            setPrintPage(nextPage);
-          } else {
-            setPrintPage(0);
-            setIsReprint(false);
-            setIsOpen(false);
-          }
-        });
-      } else {
-        setPrintPage(0);
-        setIsReprint(false);
-        setIsOpen(false);
-      }
-    };
-
-    Swal.fire({
-      icon: "success",
-      title: "Please wait...",
-      text: "Processing data to print...",
-      didOpen: () => {
-        Swal.showLoading();
-      },
-    });
-
-    setTimeout(() => {
-      Swal.close();
-      setTimeout(() => {
-        window.print();
-      }, 500);
-    }, 2500);
-
-    return () => {
-      window.onafterprint = null;
-    };
-  }, [isReprint, viewData, printPage]);
+  return () => clearTimeout(timer);
+}, [isReprint, viewData]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -656,13 +612,7 @@ const Dashboard = () => {
   };
 
   if (isReprint) {
-    return (
-      <ViewJobOrder
-        data={viewData}
-        isReprint={isReprint}
-        printPage={printPage}
-      />
-    );
+    return <ViewJobOrder data={viewData} isReprint={isReprint} />;
   }
 
   return (
@@ -1116,11 +1066,7 @@ const Dashboard = () => {
               </div>
             </div>
           ) : (
-            <ViewJobOrder
-              data={viewData}
-              isReprint={isReprint}
-              printPage={printPage}
-            />
+            <ViewJobOrder data={viewData} isReprint={isReprint} />
           )}
         </ModalBody>
         <ModalFooter>
@@ -1128,9 +1074,8 @@ const Dashboard = () => {
             className="bg-blue-400 hover:bg-blue-500 text-white py-5"
             type="button"
             onClick={() => {
-              setPrintPage(0);
-              setIsReprint(true);
               toast.dismiss();
+              setIsReprint(true);
             }}
           >
             <Printer /> Print
