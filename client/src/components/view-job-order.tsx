@@ -1,13 +1,13 @@
-// components/ViewJobOrder.tsx
 "use client";
 
+import { useLayoutEffect, useRef, useState } from "react";
 import phpCurrency from "@/utils/phpCurrency";
 import { EmptyItem } from "./empty-item";
 import { Wrench } from "lucide-react";
 import formatDate from "@/utils/format-date";
 import { motorsdiagnosisItems } from "@/constants/motors-diagnosis";
 import { trimotorsdiagnosisItems } from "@/constants/trimotors-diagnosis";
-import { buildTrimotorsPages } from "@/utils/job-order-pagination";
+import { buildTrimotorsPages, TrimotorsPage } from "@/utils/job-order-pagination";
 
 interface PreviewJobOrderProps {
   data?: Record<string, any>;
@@ -25,11 +25,130 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
     ) || [];
   const diagnosisItems: any[] = data?.job_order_diagnosis || [];
 
-  const pages = buildTrimotorsPages(
+  const fallbackPages = buildTrimotorsPages(
     diagnosisItems.length,
     allJobs.length,
     allParts.length,
   );
+  const [measuredPages, setMeasuredPages] = useState<TrimotorsPage[] | null>(
+    null,
+  );
+  const measureRef = useRef<HTMLDivElement>(null);
+
+  const totalNgPairs = Math.ceil(diagnosisItems.length / 2);
+  const totalJobRows = Math.max(allJobs.length, allParts.length);
+
+  useLayoutEffect(() => {
+    if (!isReprint || !measureRef.current) {
+      setMeasuredPages(null);
+      return;
+    }
+
+    const root = measureRef.current;
+    const MAX_PAGE_HEIGHT = 766;
+
+    const firstHeaderH =
+      root.querySelector<HTMLElement>("[data-measure='first-header']")
+        ?.offsetHeight ?? 185;
+    const contHeaderH =
+      root.querySelector<HTMLElement>("[data-measure='cont-header']")
+        ?.offsetHeight ?? 44;
+    const okBannerH =
+      root.querySelector<HTMLElement>("[data-measure='diag-ok']")
+        ?.offsetHeight ?? 36;
+    const diagHeadH =
+      root.querySelector<HTMLElement>("[data-measure='diag-head']")
+        ?.offsetHeight ?? 20;
+    const jobHeadH =
+      root.querySelector<HTMLElement>("[data-measure='job-head']")
+        ?.offsetHeight ?? 34;
+    const footerH =
+      root.querySelector<HTMLElement>("[data-measure='footer']")
+        ?.offsetHeight ?? 155;
+
+    const diagRowHeights = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-measure='diag-row']"),
+    ).map((el) => el.offsetHeight || 16);
+
+    const jobRowHeights = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-measure='job-row']"),
+    ).map((el) => el.offsetHeight || 16);
+
+    if (totalNgPairs === 0 && totalJobRows === 0) {
+      setMeasuredPages([{ ngStart: 0, ngEnd: 0, jobStart: 0, jobEnd: 0 }]);
+      return;
+    }
+
+    const computed: TrimotorsPage[] = [];
+    let ngCursor = 0;
+    let jobCursor = 0;
+
+    while (ngCursor < totalNgPairs || jobCursor < totalJobRows) {
+      const isFirst = computed.length === 0;
+      let remaining = MAX_PAGE_HEIGHT - (isFirst ? firstHeaderH : contHeaderH);
+
+      if (isFirst && totalNgPairs === 0) {
+        remaining -= okBannerH;
+      }
+
+      const ngStart = ngCursor;
+      let ngEnd = ngCursor;
+
+      if (ngCursor < totalNgPairs) {
+        remaining -= diagHeadH;
+        while (ngEnd < totalNgPairs) {
+          const h = diagRowHeights[ngEnd] ?? 16;
+          if (remaining < h && ngEnd > ngStart) break;
+          remaining -= h;
+          ngEnd++;
+        }
+        ngCursor = ngEnd;
+      }
+
+      const jobStart = jobCursor;
+      let jobEnd = jobCursor;
+
+      if (ngCursor === totalNgPairs && jobCursor < totalJobRows) {
+        if (remaining >= jobHeadH + (jobRowHeights[jobCursor] ?? 16)) {
+          remaining -= jobHeadH;
+          while (jobEnd < totalJobRows) {
+            const h = jobRowHeights[jobEnd] ?? 16;
+            if (remaining < h) break;
+            remaining -= h;
+            jobEnd++;
+          }
+          jobCursor = jobEnd;
+        }
+      }
+
+      const allItemsPlaced =
+        ngCursor === totalNgPairs && jobCursor === totalJobRows;
+
+      if (allItemsPlaced && remaining < footerH) {
+        if (jobEnd > jobStart + 1) {
+          jobEnd -= 1;
+          jobCursor = jobEnd;
+        } else if (ngEnd > ngStart + 1 && jobStart === jobEnd) {
+          ngEnd -= 1;
+          ngCursor = ngEnd;
+        }
+        computed.push({ ngStart, ngEnd, jobStart, jobEnd });
+        computed.push({
+          ngStart: ngCursor,
+          ngEnd: totalNgPairs,
+          jobStart: jobCursor,
+          jobEnd: totalJobRows,
+        });
+        break;
+      }
+
+      computed.push({ ngStart, ngEnd, jobStart, jobEnd });
+    }
+
+    setMeasuredPages(computed);
+  }, [isReprint, data, totalNgPairs, totalJobRows]);
+
+  const pages = isReprint && measuredPages ? measuredPages : fallbackPages;
   const totalPages = pages.length;
   const hasNoItems = allJobs.length + allParts.length === 0;
 
@@ -70,6 +189,11 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
     return "";
   };
 
+  const mechanicNames =
+    data.assignedMechanics?.map((m: any) => m.name).join(", ") ||
+    data.mechanics?.map((m: any) => m.name).join(", ") ||
+    "";
+
   const sheetsToRender = isReprint
     ? pages.map((page, pageIndex) => ({
         page,
@@ -107,12 +231,14 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
               print-color-adjust: exact !important;
             }
 
-            /* 1. Completely remove non-print UI (modals, sidebars, backdrops) from layout flow */
+            [aria-hidden="true"] {
+              display: none !important;
+            }
+
             body *:not(:has(.print-sheets-container)):not(.print-sheets-container):not(.print-sheets-container *) {
               display: none !important;
             }
 
-            /* 2. Neutralize any parent modal/dialog constraints wrapping .print-sheets-container */
             html,
             body,
             body *:has(.print-sheets-container) {
@@ -139,7 +265,6 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
               padding: 0 !important;
             }
 
-            /* 3. Each physical Letter portrait page */
             .print-sheet {
               position: relative !important;
               display: flex !important;
@@ -158,7 +283,6 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
               page-break-after: auto;
             }
 
-            /* 4. Top & bottom half-sheets (each 8.5in x 5.5in) centered via Flexbox */
             .jo-rotate-wrapper {
               position: relative !important;
               display: flex !important;
@@ -177,7 +301,6 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
               border-bottom: 1px dashed #000 !important;
             }
 
-            /* 5. Rotate around center: 5.1in x 8.1in becomes 8.1in wide x 5.1in tall (0.2in margin all around) */
             .jo-rotate-content {
               position: relative !important;
               top: auto !important;
@@ -211,6 +334,345 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
             page-break-inside: avoid;
           }
         `}</style>
+      )}
+
+      {isReprint && (
+        <div
+          ref={measureRef}
+          aria-hidden="true"
+          className="p-1 font-sans bg-white text-black leading-tight box-border pointer-events-none"
+          style={{
+            position: "fixed",
+            left: "-9999px",
+            top: 0,
+            width: "5.1in",
+            fontSize: "7.5pt",
+            lineHeight: "1.15",
+            visibility: "hidden",
+          }}
+        >
+          <div data-measure="first-header">
+            <div className="flex flex-col justify-center items-center mb-0.5 w-full">
+              <div className="flex justify-between items-center w-full">
+                <div className="flex-1 font-bold text-[9px]">
+                  {data.transaction_code}
+                </div>
+                <div className="h-10 w-24" />
+                <div className="flex-1 flex justify-end items-center">
+                  <h3 className="text-right font-bold">
+                    {`${data?.customer?.user?.code}-${data.job_order_number || "N/A"}`}
+                  </h3>
+                </div>
+              </div>
+              <h2
+                className="font-bold border-t border-b border-black py-0.5 my-0.5 text-center w-full"
+                style={{ fontSize: "8pt", lineHeight: "1" }}
+              >
+                VEHICLE CHECKLIST
+              </h2>
+            </div>
+            <div
+              className="mb-1 grid grid-cols-2 gap-x-2 gap-y-0.5 w-full"
+              style={{ fontSize: "7.5pt", lineHeight: "1" }}
+            >
+              <div className="flex">
+                <span className="font-bold w-28">Date:</span>
+                <span className="border-b border-black flex-1">
+                  {data.date ? formatDate(new Date(data.date)) : "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Engine/Frame No.:</span>
+                <span className="border-b border-black flex-1">
+                  {data.engine_number || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Branch Name:</span>
+                <span className="border-b border-black flex-1">
+                  {data.customer?.user?.name || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Mileage:</span>
+                <span className="border-b border-black flex-1">
+                  {data.mileage || 0} km
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Customer Name:</span>
+                <span className="border-b border-black flex-1">
+                  {data.customer?.name || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Purchased Date:</span>
+                <span className="border-b border-black flex-1">
+                  {data.purchase_date
+                    ? formatDate(new Date(data.purchase_date))
+                    : "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Contact Number:</span>
+                <span className="border-b border-black flex-1">
+                  {data.customer?.contact_number || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Estimated Repair Time:</span>
+                <span className="border-b border-black flex-1">
+                  {data.estimated_repair_time || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Model:</span>
+                <span className="border-b border-black flex-1">
+                  {data.model || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Repair Start Time:</span>
+                <span className="border-b border-black flex-1">
+                  {data.repair_start || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Address:</span>
+                <span className="border-b border-black flex-1">
+                  {data.customer?.address || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Repair End Time:</span>
+                <span className="border-b border-black flex-1">
+                  {data.repair_end || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Category:</span>
+                <span className="border-b border-black flex-1">
+                  {data.category || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Mechanic Name:</span>
+                <span className="border-b border-black flex-1">
+                  {mechanicNames}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Dealers Name:</span>
+                <span className="border-b border-black flex-1">
+                  {data.dealers_name || "N/A"}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div data-measure="cont-header">
+            <div className="flex justify-between items-center mb-0.5 w-full">
+              <div className="flex-1 font-bold text-[9px]">
+                {data.transaction_code}
+              </div>
+              <div className="h-10 w-24" />
+              <div className="flex-1" />
+            </div>
+          </div>
+
+          <div data-measure="diag-ok" className="mb-1 text-xs w-full">
+            <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 text-[7.5pt]">
+              MOTORCYCLE&apos;S DIAGNOSIS
+            </h3>
+            <div className="border-[0.1px] border-black p-1 text-center">
+              <p className="font-semibold">All diagnosis are OK</p>
+            </div>
+          </div>
+
+          <div data-measure="diag-head" className="mb-1 text-xs w-full">
+            <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 text-[7.5pt]">
+              MOTORCYCLE&apos;S DIAGNOSIS
+            </h3>
+          </div>
+          <table
+            className="w-full border-collapse"
+            style={{ fontSize: "7pt", lineHeight: "1" }}
+          >
+            <tbody>
+              {Array.from({ length: totalNgPairs }).map((_, pairIdx) => {
+                const a = diagnosisItems[pairIdx * 2];
+                const b = diagnosisItems[pairIdx * 2 + 1];
+                return (
+                  <tr key={pairIdx} data-measure="diag-row">
+                    <td className="border-[0.1px] border-black p-px w-[19%]">
+                      {a ? getDiagnosisLabel(a.title) : ""}
+                    </td>
+                    <td className="border-[0.1px] border-black p-px w-[31%]">
+                      {a &&
+                        `${a.status?.toUpperCase() || "N/A"}${a.remarks ? ` - ${a.remarks}` : ""}`}
+                    </td>
+                    <td className="border-[0.1px] border-black p-px w-[19%]">
+                      {b ? getDiagnosisLabel(b.title) : ""}
+                    </td>
+                    <td className="border-[0.1px] border-black p-px w-[31%]">
+                      {b &&
+                        `${b.status?.toUpperCase() || "N/A"}${b.remarks ? ` - ${b.remarks}` : ""}`}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div
+            data-measure="job-head"
+            style={{ fontSize: "7pt", lineHeight: "1" }}
+          >
+            <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 text-[6.5pt]">
+              JOB ORDER
+            </h3>
+            <div className="flex gap-1 w-full">
+              <div className="w-[42%] border-[0.1px] border-black p-px text-[6.5pt]">
+                Specific Job(s) Request
+              </div>
+              <div className="w-[58%] border-[0.1px] border-black p-px text-[7.5pt]">
+                Parts Used
+              </div>
+            </div>
+          </div>
+
+          {Array.from({ length: totalJobRows }).map((_, i) => {
+            const job = allJobs[i];
+            const part = allParts[i];
+            const jobLabel = job?.category || "";
+            const jobBrand =
+              job?.part_brand?.toLowerCase() !== "n/a"
+                ? ` - ${job?.part_brand || ""}`
+                : "";
+            const partDetail = part ? formatPartDetail(part) : "";
+
+            return (
+              <div key={i} data-measure="job-row" className="flex gap-1 w-full">
+                <table
+                  className="w-[42%] border-collapse"
+                  style={{ fontSize: "7pt", lineHeight: "1" }}
+                >
+                  <tbody>
+                    <tr>
+                      <td
+                        className="border-[0.1px] border-black align-top"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt] leading-[1.2] block">
+                          {job ? `✓ ${jobLabel}${jobBrand}` : "\u00A0"}
+                        </span>
+                      </td>
+                      <td
+                        className="border-[0.1px] border-black w-12 whitespace-nowrap"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt]">
+                          {job ? formatCurrency(job.amount) : ""}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <table
+                  className="w-[58%] border-collapse"
+                  style={{
+                    fontSize: "6pt",
+                    lineHeight: "1",
+                    tableLayout: "fixed",
+                  }}
+                >
+                  <colgroup>
+                    <col style={{ width: "27%" }} />
+                    <col style={{ width: "9%" }} />
+                    <col style={{ width: "42%" }} />
+                    <col style={{ width: "22%" }} />
+                  </colgroup>
+                  <tbody>
+                    <tr>
+                      <td
+                        className="border-[0.1px] border-black align-top"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt] leading-[1.2] block">
+                          {part ? `✓ ${part.category}` : "\u00A0"}
+                        </span>
+                      </td>
+                      <td
+                        className="border-[0.1px] border-black text-center"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt]">
+                          {part?.quantity || ""}
+                        </span>
+                      </td>
+                      <td
+                        className="border-[0.1px] border-black align-top overflow-hidden"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt] leading-[1.2] block">
+                          {partDetail}
+                        </span>
+                      </td>
+                      <td
+                        className="border-[0.1px] border-black whitespace-nowrap"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt]">
+                          {part ? formatCurrency(part.amount) : ""}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
+
+          <div data-measure="footer" className="w-full">
+            <div className="border-b border-black p-0.5 text-[7.5pt]">Total</div>
+            <div
+              className="border-[0.1px] border-black py-0.5"
+              style={{ fontSize: "10pt" }}
+            >
+              Grand Total: {phpCurrency(grandTotal)}
+            </div>
+            <div className="py-1 w-full">Your Next Service Schedule is: N/A</div>
+            <div className="flex mt-1 w-full">
+              <span className="font-bold mr-2">General Remarks:</span>
+              <span className="underline flex-1">
+                {data.general_remarks || "N/A"}
+              </span>
+            </div>
+            <div
+              className="mt-0.5 grid grid-cols-3 gap-2 w-full"
+              style={{ fontSize: "7.5pt", lineHeight: "1" }}
+            >
+              <div className="p-0.5">
+                <div className="h-4" />
+                <p className="mb-2">Prepared by:</p>
+                <p>{data.service_advisor || "N/A"}</p>
+                <p style={{ fontSize: "7pt" }}>(Signature Over Printed Name)</p>
+                <p style={{ fontSize: "7pt" }}>Salesrep/Service Advisor</p>
+              </div>
+            </div>
+            <div className="flex mt-2 w-full" style={{ fontSize: "8pt" }}>
+              Receipt #:
+            </div>
+            <div className="flex mt-1 w-full" style={{ fontSize: "8pt" }}>
+              Cashier&apos;s Signature:
+            </div>
+            {data.reason_for_cancellation && (
+              <p className="mt-0.5 text-center" style={{ fontSize: "8pt" }}>
+                {data.reason_for_cancellation}
+              </p>
+            )}
+          </div>
+        </div>
       )}
 
       <div className={isReprint ? "print-sheets-container w-full" : "w-full"}>
@@ -250,7 +712,6 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                         : { width: "100%" }
                     }
                   >
-                    {/* Header */}
                     <div className="flex flex-col justify-center items-center mb-0.5 w-full">
                       <div className="flex justify-between items-center w-full">
                         <div className="flex-1 font-bold text-[9px]">
@@ -391,13 +852,7 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                             Mechanic Name:
                           </span>
                           <span className="border-b border-black flex-1">
-                            {data.assignedMechanics
-                              ?.map((m: any) => m.name)
-                              .join(", ") ||
-                              data.mechanics
-                                ?.map((m: any) => m.name)
-                                .join(", ") ||
-                              ""}
+                            {mechanicNames}
                           </span>
                         </div>
                         <div className="flex">
@@ -409,7 +864,6 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                       </div>
                     )}
 
-                    {/* DIAGNOSIS */}
                     {!isReprint ? (
                       <div className="mb-1 text-xs w-full">
                         <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[7.5pt]">
@@ -534,7 +988,6 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                       </>
                     )}
 
-                    {/* JOB ORDER */}
                     {showJobTable && (
                       <div
                         className="mb-0.5 text-xs w-full"
@@ -808,7 +1261,6 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                       </div>
                     )}
 
-                    {/* Signatures & Footer */}
                     {isLastPage && (
                       <>
                         <div
