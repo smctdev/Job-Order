@@ -7,7 +7,10 @@ import { Wrench } from "lucide-react";
 import formatDate from "@/utils/format-date";
 import { motorsdiagnosisItems } from "@/constants/motors-diagnosis";
 import { trimotorsdiagnosisItems } from "@/constants/trimotors-diagnosis";
-import { buildTrimotorsPages, TrimotorsPage } from "@/utils/job-order-pagination";
+import {
+  buildTrimotorsPages,
+  TrimotorsPage,
+} from "@/utils/job-order-pagination";
 
 interface PreviewJobOrderProps {
   data?: Record<string, any>;
@@ -634,14 +637,18 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
           })}
 
           <div data-measure="footer" className="w-full">
-            <div className="border-b border-black p-0.5 text-[7.5pt]">Total</div>
+            <div className="border-b border-black p-0.5 text-[7.5pt]">
+              Total
+            </div>
             <div
               className="border-[0.1px] border-black py-0.5"
               style={{ fontSize: "10pt" }}
             >
               Grand Total: {phpCurrency(grandTotal)}
             </div>
-            <div className="py-1 w-full">Your Next Service Schedule is: N/A</div>
+            <div className="py-1 w-full">
+              Your Next Service Schedule is: N/A
+            </div>
             <div className="flex mt-1 w-full">
               <span className="font-bold mr-2">General Remarks:</span>
               <span className="underline flex-1">
@@ -780,9 +787,7 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                           </span>
                         </div>
                         <div className="flex">
-                          <span className="font-bold w-28">
-                            Customer Name:
-                          </span>
+                          <span className="font-bold w-28">Customer Name:</span>
                           <span className="border-b border-black flex-1">
                             {data.customer?.name || "N/A"}
                           </span>
@@ -848,9 +853,7 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                           </span>
                         </div>
                         <div className="flex">
-                          <span className="font-bold w-24">
-                            Mechanic Name:
-                          </span>
+                          <span className="font-bold w-24">Mechanic Name:</span>
                           <span className="border-b border-black flex-1">
                             {mechanicNames}
                           </span>
@@ -992,9 +995,7 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                       <div
                         className="mb-0.5 text-xs w-full"
                         style={
-                          isReprint
-                            ? { fontSize: "7pt", lineHeight: "1" }
-                            : {}
+                          isReprint ? { fontSize: "7pt", lineHeight: "1" } : {}
                         }
                       >
                         <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[6.5pt]">
@@ -1369,6 +1370,15 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                             : ""}
                         </p>
                       </>
+                    )}
+
+                    {isReprint && (
+                      <span
+                        className="absolute bottom-1 left-1 font-semibold"
+                        style={{ fontSize: "7pt" }}
+                      >
+                        Page {pageIndex + 1} of {totalPages}
+                      </span>
                     )}
 
                     {isReprint && copyIndex === 1 && (
