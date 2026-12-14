@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { FaPrint, FaSignOutAlt } from "react-icons/fa";
 import MotorsPrintJobOrder from "@/components/motors-print-job";
 import { z } from "zod";
@@ -238,20 +239,15 @@ const JobOrderForm = () => {
   const [receiptNumber, setReceiptNumber] = useState("");
   const [mechanics, setMechanics] = useState<any>([]);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
-  const [hasRestData, setHasRestData] = useState<boolean>(false);
   const [partNumbers, setPartNumbers] = useState<string[]>([]);
   const [dealers, setDealers] = useState<string[]>([]);
   const [customers, setCustomers] = useState<
     { name: string; address: string }[]
   >([]);
   const [isLoadingDatas, setIsLoadingDatas] = useState<boolean>(true);
-  const [printPage, setPrintPage] = useState<number>(0);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingJobOrderNumber, setIsLoadingJobOrderNumber] =
     useState<boolean>(false);
-  // Real number of print pages (diagnosis + jobs + parts), reported by
-  // MotorsPrintJobOrder. A ref so the print effect doesn't re-run.
-  const totalPagesRef = useRef<number>(1);
 
   useEffect(() => {
     fetchDatas();
@@ -563,65 +559,14 @@ const JobOrderForm = () => {
   useEffect(() => {
     if (!isPrint) return;
 
-    window.onafterprint = () => {
-      // Read at print time: the print component has already reported it.
-      const totalPages = totalPagesRef.current;
-      const nextPage = printPage + 1;
-
-      if (nextPage < totalPages) {
-        // Stay in "print mode" (isPrint stays true) while the confirm
-        // dialog is up, so the background print target never
-        // unmounts/remounts mid-flow.
-        Swal.fire({
-          icon: "info",
-          title: "Print Rest Items",
-          text: `Are you sure you want to print the rest of the items? (Page ${nextPage + 1} of ${totalPages})`,
-          confirmButtonText: "Yes",
-          confirmButtonColor: "#3085d6",
-          showCancelButton: true,
-          cancelButtonText: "No",
-          allowOutsideClick: false,
-        }).then((result) => {
-          if (result.isConfirmed) {
-            setPrintPage(nextPage);
-          } else {
-            finishPrint();
-          }
-        });
-      } else {
-        finishPrint();
-      }
-    };
-
-    // First page: confirm the JO was saved. Next pages: just a processing note.
-    Swal.fire({
-      icon: "success",
-      title: printPage === 0 ? "Job Order Saved!" : "Please wait...",
-      text:
-        printPage === 0
-          ? `JO No. ${jobOrderNumber} was saved successfully. Opening print window...`
-          : "Processing data to print...",
-      allowOutsideClick: false,
-      didOpen: () => {
-        Swal.showLoading();
-      },
-    });
-
-    let printTimer: ReturnType<typeof setTimeout> | undefined;
-    const closeTimer = setTimeout(() => {
-      Swal.close();
-      printTimer = setTimeout(() => {
-        window.print();
-      }, 500);
-    }, 2500);
+    window.addEventListener("afterprint", finishPrint, { once: true });
+    const printFrame = window.requestAnimationFrame(() => window.print());
 
     return () => {
-      clearTimeout(closeTimer);
-      if (printTimer) clearTimeout(printTimer);
-      window.onafterprint = null;
-      Swal.close();
+      window.cancelAnimationFrame(printFrame);
+      window.removeEventListener("afterprint", finishPrint);
     };
-  }, [isPrint, printPage]);
+  }, [isPrint]);
 
   const mergedDiagnosis = Object.entries(diagnosis)
     .map(([key, value]) => {
@@ -679,7 +624,6 @@ const JobOrderForm = () => {
         // number always matches the saved one.
         const savedNumber = response.data?.job_order_number;
         if (savedNumber) setJobOrderNumber(savedNumber);
-        // The "saved" confirmation is shown in the print popup (see print effect).
         return true;
       }
       return false;
@@ -703,7 +647,6 @@ const JobOrderForm = () => {
 
   // Runs after printing is done: clear the form and get the next JO number.
   const finishPrint = () => {
-    setPrintPage(0);
     setIsPrint(false);
     setIsOpen(false);
     handleReset();
@@ -726,14 +669,6 @@ const JobOrderForm = () => {
 
       if (latest && latest !== jobOrderNumber) {
         setJobOrderNumber(latest);
-        await Swal.fire({
-          icon: "info",
-          title: "JO number updated",
-          text: `Gi-usab ang JO number gikan sa ${jobOrderNumber} ngadto sa ${latest} kay naay lain nga JO nga na-save. Ang ${latest} ang ma-print.`,
-          confirmButtonText: "OK",
-          confirmButtonColor: "#3085d6",
-          allowOutsideClick: false,
-        });
       }
       return true;
     } catch (error: any) {
@@ -774,7 +709,6 @@ const JobOrderForm = () => {
     if (!saved) return; // BLOCK: do not print if the save failed
 
     setIsOpen(false);
-    setPrintPage(0);
     setIsPrint(true);
   };
 
@@ -1005,13 +939,7 @@ const JobOrderForm = () => {
     <>
       {/* Print View (hidden until printing) */}
       {isPrint ? (
-        <MotorsPrintJobOrder
-          data={jobOrderData}
-          printPage={printPage}
-          onTotalPages={(n) => {
-            totalPagesRef.current = n;
-          }}
-        />
+        createPortal(<MotorsPrintJobOrder data={jobOrderData} />, document.body)
       ) : (
         <>
           <div className="flex items-center p-5 bg-white">
@@ -1271,12 +1199,17 @@ const JobOrderForm = () => {
               </form>
             </div>
           </div>
-          <Modal isOpen={isOpen} className="w-3xl" ref={modalRef}>
+          <Modal
+            isOpen={isOpen}
+            className="my-auto w-3xl"
+            overlayClassName="items-start overflow-y-auto"
+            ref={modalRef}
+          >
             <ModalHeader onClose={handlePreviewPrint}>
               Previewing Job Order Data before print...
             </ModalHeader>
-            <ModalBody>
-              <PreviewPrint data={jobOrderData} hasRestData={hasRestData} />
+            <ModalBody className="max-h-none overflow-visible">
+              <PreviewPrint data={jobOrderData} />
             </ModalBody>
             <ModalFooter>
               <Button
