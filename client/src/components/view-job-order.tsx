@@ -1384,13 +1384,13 @@ const ViewJobOrder = ({ data, isReprint = false }: PreviewJobOrderProps) => {
                     {isReprint && copyIndex === 1 && (
                       <>
                         <span
-                          className="absolute bottom-4 right-1 text-xs"
-                          style={{ fontSize: "7pt" }}
+                          className="absolute bottom-3 right-1 text-xs"
+                          style={{ fontSize: "6pt" }}
                         >
                           {WEBSITE_URL}
                         </span>
                         <span
-                          className="absolute bottom-1 right-1 text-xs"
+                          className="absolute bottom-0 right-1 text-xs"
                           style={{ fontSize: "7pt" }}
                         >
                           Customer&apos;s Copy

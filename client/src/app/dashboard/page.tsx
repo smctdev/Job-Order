@@ -51,7 +51,6 @@ import { format } from "date-fns";
 import { Spinner } from "@/components/ui/spinner";
 import formatDate from "@/utils/format-date";
 import ViewJobOrder from "@/components/view-job-order";
-import { getJobOrderPrintPageCount } from "@/utils/job-order-pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import TableLoader from "@/components/table-loader";
 import CreateTicket from "@/components/tickets/create";
