@@ -114,6 +114,40 @@ export default function Sidebar({
   }, []);
 
   useEffect(() => {
+    const handleExportStarted = (event: Event) => {
+      const customEvent = event as CustomEvent<ExportJobItem>;
+      const newJob = customEvent.detail;
+
+      if (newJob?.uuid) {
+        setExportJobs((prev) => {
+          const exists = prev.some((item) => item.uuid === newJob.uuid);
+          if (exists) return prev;
+          return [
+            {
+              id: Date.now(),
+              uuid: newJob.uuid,
+              status: newJob.status || "pending",
+              progress: newJob.progress ?? 0,
+              filters: newJob.filters,
+              created_at: newJob.created_at,
+            },
+            ...prev,
+          ];
+        });
+      }
+
+      setDropdownOpen(false);
+      setNotifOpen(true);
+      fetchExportJobs(true);
+    };
+
+    window.addEventListener("export-job-started", handleExportStarted);
+    return () => {
+      window.removeEventListener("export-job-started", handleExportStarted);
+    };
+  }, [fetchExportJobs]);
+
+  useEffect(() => {
     if (user) {
       fetchExportJobs();
     }

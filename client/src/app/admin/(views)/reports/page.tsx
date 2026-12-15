@@ -13,8 +13,6 @@ import { CircleX, Eye, Search, SearchSlash, Trash2, User } from "lucide-react";
 import { Activity, useEffect, useState, useRef } from "react";
 import DataTable from "react-data-table-component";
 import { FaCircleNotch, FaFileExcel, FaRotateRight } from "react-icons/fa6";
-import * as XLSX from "xlsx";
-import { saveAs } from "file-saver";
 import { DatePickerWithRange } from "@/components/date-picker.with-range";
 import { DateRange } from "react-day-picker";
 import Swal from "sweetalert2";
@@ -480,54 +478,62 @@ const Reports = () => {
     setIsRefresh(true);
   };
 
-  const handleExport = async () => {
+const handleExport = async () => {
+    if (isExporting) return;
+
+    const [rawStart, rawEnd] = (filterItems.date_range || "")
+      .split(",")
+      .map((d) => d.trim());
+
+    const start_date =
+      rawStart || format(date?.from || new Date(), "yyyy-MM-dd");
+    const end_date =
+      rawEnd || format(date?.to || date?.from || new Date(), "yyyy-MM-dd");
+
     setIsExporting(true);
     try {
-      const response = await api.get("/export-reports", {
-        params: {
-          ...filterItems,
-          search: searchTerm,
-        },
-      });
+      const payload = {
+        start_date,
+        end_date,
+        user_id: filterItems.branch ? Number(filterItems.branch) : null,
+        area_manager_id: filterItems.area_manager
+          ? Number(filterItems.area_manager)
+          : null,
+        job_order_type: filterItems.job_order_type || null,
+        search: searchTerm || null,
+      };
 
-      if (response.status === 200) {
-        const worksheet = XLSX.utils.json_to_sheet(response.data.data);
-        const workbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(workbook, worksheet, "Reports");
+      const response = await api.post("/reports/export", payload);
 
-        const excelBuffer = XLSX.write(workbook, {
-          bookType: "xlsx",
-          type: "array",
-        });
-        const blob = new Blob([excelBuffer], {
-          type: "application/octet-stream",
-        });
+      if (response.status === 202 || response.status === 200) {
+        toast.success(
+          "Export started! Check the bell icon in the top bar for progress.",
+          {
+            position: "bottom-center",
+            duration: 4000,
+          },
+        );
 
-        let item: any = {};
-
-        if (filterItems.branch) {
-          item.branch = branches.find(
-            (branch: any) => branch.id === Number(filterItems.branch),
-          );
-        }
-
-        if (filterItems.area_manager) {
-          item.area_manager = areaManagers.find(
-            (areaManager: any) =>
-              areaManager.id === Number(filterItems.area_manager),
-          );
-        }
-
-        const fileName = `${filterItems.branch && `branch-${item?.branch?.name}-`}${filterItems.area_manager && `area-manager-${item?.area_manager?.name}-`}${filterItems.date_range && `date-${filterItems.date_range}-`}${filterItems.job_order_type && `job-order-type-${filterItems.job_order_type}-`}reports.xlsx`;
-
-        const saveFileName = !HAS_FILTER_APPLIED
-          ? "all-data-of-job-request-reports.xlsx"
-          : fileName;
-
-        saveAs(blob, saveFileName);
+        // Notify the Sidebar/Navbar bell icon to refresh & open immediately
+        window.dispatchEvent(
+          new CustomEvent("export-job-started", {
+            detail: {
+              ...response.data,
+              filters: payload,
+              created_at: new Date().toISOString(),
+            },
+          }),
+        );
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
+      const message =
+        error?.response?.data?.message ||
+        "Failed to start export. Please try again.";
+      toast.error(message, {
+        position: "bottom-center",
+        duration: 5000,
+      });
     } finally {
       setIsExporting(false);
     }

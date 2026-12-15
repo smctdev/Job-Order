@@ -41,7 +41,8 @@ class ProcessExportReportJob implements ShouldQueue
 
     public function __construct(
         public int $exportJobId
-    ) {}
+    ) {
+    }
 
     public function handle(): void
     {
@@ -216,9 +217,9 @@ class ProcessExportReportJob implements ShouldQueue
             'Reason for Cancellation',
         ];
 
-        $maxColLengths = array_map(fn (string $h) => mb_strlen($h), $headers);
+        $maxColLengths = array_map(fn(string $h) => mb_strlen($h), $headers);
 
-        $headerCells = array_map(fn ($text) => Cell::fromValue($text, $headerStyle), $headers);
+        $headerCells = array_map(fn($text) => Cell::fromValue($text, $headerStyle), $headers);
         $writer->addRow(new Row($headerCells, 26.0));
 
         $totalJobAmount = 0.0;
@@ -228,16 +229,7 @@ class ProcessExportReportJob implements ShouldQueue
         $useGrayGroup = true;
         $groupBuffer = [];
 
-        $flushGroup = function (array $rows) use (
-            $writer,
-            &$useGrayGroup,
-            $grayStyles,
-            $whiteStyles,
-            $cancelledStyles,
-            &$totalJobAmount,
-            &$totalPartUsedAmount,
-            &$maxColLengths
-        ): void {
+        $flushGroup = function (array $rows) use ($writer, &$useGrayGroup, $grayStyles, $whiteStyles, $cancelledStyles, &$totalJobAmount, &$totalPartUsedAmount, &$maxColLengths): void {
             if (empty($rows)) {
                 return;
             }
@@ -262,7 +254,7 @@ class ProcessExportReportJob implements ShouldQueue
 
             foreach ($rows as $r) {
                 $nextServiceDate = '';
-                if (! empty($r['Next Service Date'])) {
+                if (!empty($r['Next Service Date'])) {
                     try {
                         $nextServiceDate = Carbon::parse($r['Next Service Date'])->format('m-d-Y');
                     } catch (Throwable) {
@@ -286,7 +278,7 @@ class ProcessExportReportJob implements ShouldQueue
                     $partUsedAmountVal = '';
                 }
 
-                if (! $isGroupCancelled) {
+                if (!$isGroupCancelled) {
                     if ($jobAmountVal !== '') {
                         $totalJobAmount += $jobAmountVal;
                     }
@@ -332,7 +324,7 @@ class ProcessExportReportJob implements ShouldQueue
                 $cells = [];
                 foreach ($values as $colIdx => $val) {
                     if (($colIdx === 13 || $colIdx === 18) && is_float($val)) {
-                        $displayLen = mb_strlen('₱'.number_format($val, 2, '.', ','));
+                        $displayLen = mb_strlen('₱' . number_format($val, 2, '.', ','));
                     } else {
                         $displayLen = mb_strlen(trim((string) $val));
                     }
@@ -390,7 +382,7 @@ class ProcessExportReportJob implements ShouldQueue
                     $flushGroup($groupBuffer);
                     $groupBuffer = [];
                     $activeJoNumber = $joNumber;
-                    $useGrayGroup = ! $useGrayGroup;
+                    $useGrayGroup = !$useGrayGroup;
                 }
             }
 
@@ -403,7 +395,7 @@ class ProcessExportReportJob implements ShouldQueue
             }
         }
 
-        if (! empty($groupBuffer)) {
+        if (!empty($groupBuffer)) {
             $flushGroup($groupBuffer);
         }
 
@@ -437,7 +429,7 @@ class ProcessExportReportJob implements ShouldQueue
             $totalCells = [];
             foreach ($totalValues as $colIdx => $val) {
                 if (($colIdx === 13 || $colIdx === 18) && is_float($val)) {
-                    $displayLen = mb_strlen('₱'.number_format($val, 2, '.', ','));
+                    $displayLen = mb_strlen('₱' . number_format($val, 2, '.', ','));
                 } else {
                     $displayLen = mb_strlen(trim((string) $val));
                 }
@@ -466,8 +458,8 @@ class ProcessExportReportJob implements ShouldQueue
         $writer->close();
 
         if ($processedRecords > 0) {
-             activity()
-                ->causedBy(Auth::user())
+            activity()
+                ->causedBy($user)
                 ->log("Exported {$processedRecords} job order details in reports.");
         }
 
@@ -487,7 +479,7 @@ class ProcessExportReportJob implements ShouldQueue
         if ($exportJob) {
             $exportJob->update([
                 'status' => 'failed',
-                'error_message' => 'Export processing failed.',
+                'error_message' => $exception?->getMessage() ?? 'Export processing failed.',
             ]);
 
             $user = User::find($exportJob->user_id);
