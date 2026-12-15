@@ -2,7 +2,7 @@
 
 namespace App\Jobs;
 
-use App\Http\Resources\Admin\ExportReportResource;
+use App\Http\Resources\ExportReportResource;
 use App\Models\ActivityLog;
 use App\Models\ExportJob;
 use App\Models\JobOrderDetail;
