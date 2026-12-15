@@ -37,7 +37,7 @@ class ExportJobResource extends JsonResource
             'uuid' => $this->uuid,
             'status' => $this->status,
             'progress' => (int) $this->progress,
-            'filters' => $this->filters ?? [],
+            'filters' => $this->display_filters ?? $this->filters ?? [],
             'file_name' => $fileName,
             'file_exists' => $fileExists,
             'file_size_bytes' => $fileSizeBytes,

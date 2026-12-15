@@ -1,5 +1,7 @@
 import { useAuth } from "@/context/authContext";
 import acronymName from "@/utils/acronymName";
+import capitalize from "@/utils/capitalize";
+import { Dialog } from "@base-ui/react/dialog";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -38,19 +40,47 @@ type ExportJobItem = {
   filters?: {
     start_date?: string;
     end_date?: string;
+    user_id?: number | string | null;
+    branch_name?: string | null;
+    area_manager_id?: number | string | null;
+    area_manager_name?: string | null;
     job_order_type?: string | null;
     search?: string | null;
   };
+  file_name?: string;
+  file_exists?: boolean;
   error_message?: string | null;
   created_at?: string;
   updated_at?: string;
-  is_read?: boolean;
-  read_at?: string | null;
-  matched_notification?: {
+  notification?: {
     id: string;
     read_at: string | null;
   } | null;
 };
+
+function getExportDateRange({ filters }: ExportJobItem) {
+  return filters?.start_date && filters.end_date
+    ? `${filters.start_date} to ${filters.end_date}`
+    : null;
+}
+
+function getExportFilters({ filters }: ExportJobItem) {
+  return [
+    {
+      label: "Branch",
+      value: filters?.user_id && (filters.branch_name || `#${filters.user_id}`),
+    },
+    {
+      label: "Area Manager",
+      value: filters?.area_manager_id && (filters.area_manager_name || `#${filters.area_manager_id}`),
+    },
+    {
+      label: "Job Order Type",
+      value: filters?.job_order_type && capitalize(filters.job_order_type),
+    },
+    { label: "Search", value: filters?.search },
+  ].filter(({ value }) => Boolean(value));
+}
 
 export default function Sidebar({
   isSidebarOpen,
@@ -65,26 +95,17 @@ export default function Sidebar({
   const [exportJobs, setExportJobs] = useState<ExportJobItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isLoadingExports, setIsLoadingExports] = useState<boolean>(false);
+  const [selectedExport, setSelectedExport] = useState<ExportJobItem | null>(null);
   const [downloadingUuid, setDownloadingUuid] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<{ uuid: string; message: string } | null>(null);
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const notifButtonRef = useRef<HTMLButtonElement>(null);
   const notifDropdownRef = useRef<HTMLDivElement>(null);
+  const markingRead = useRef(new Set<string>());
   const pathname = usePathname();
-
-  const isJobUnread = useCallback((job: ExportJobItem) => {
-    if (typeof job.is_read === "boolean") {
-      return !job.is_read;
-    }
-    if (job.read_at !== undefined) {
-      return job.read_at === null;
-    }
-    if (job.matched_notification) {
-      return job.matched_notification.read_at === null;
-    }
-    return false;
-  }, []);
+  const detailJob = exportJobs.find((job) => job.uuid === selectedExport?.uuid) ?? selectedExport;
 
   const fetchExportJobs = useCallback(async (silent = false) => {
     if (!silent) {
@@ -174,21 +195,10 @@ export default function Sidebar({
           }),
         );
 
-        let hasNewlyFinishedJob = false;
-
         setExportJobs((prev) =>
           prev.map((job) => {
             const updated = updates.find((u) => u && u.uuid === job.uuid);
             if (!updated) return job;
-
-            if (
-              (job.status === "pending" || job.status === "processing") &&
-              (updated.status === "completed" ||
-                updated.status === "failed" ||
-                updated.status === "expired")
-            ) {
-              hasNewlyFinishedJob = true;
-            }
 
             return {
               ...job,
@@ -199,7 +209,7 @@ export default function Sidebar({
           }),
         );
 
-        if (hasNewlyFinishedJob) {
+        if (updates.some((update) => update && update.status !== "pending" && update.status !== "processing")) {
           fetchExportJobs(true);
         }
       } catch (error) {
@@ -250,24 +260,19 @@ export default function Sidebar({
   };
 
   const handleMarkAsRead = async (job: ExportJobItem) => {
-    if (!isJobUnread(job)) return;
+    if (job.notification?.read_at !== null || markingRead.current.has(job.uuid)) return;
 
+    markingRead.current.add(job.uuid);
     try {
       const response = await api.patch(`/reports/export/${job.uuid}/read`);
       if (response.status === 200) {
+        const readAt = new Date().toISOString();
         setExportJobs((prev) =>
           prev.map((item) =>
-            item.uuid === job.uuid
+            item.uuid === job.uuid && item.notification
               ? {
                   ...item,
-                  is_read: true,
-                  read_at: new Date().toISOString(),
-                  matched_notification: item.matched_notification
-                    ? {
-                        ...item.matched_notification,
-                        read_at: new Date().toISOString(),
-                      }
-                    : null,
+                  notification: { ...item.notification, read_at: readAt },
                 }
               : item,
           ),
@@ -276,7 +281,16 @@ export default function Sidebar({
       }
     } catch (error) {
       console.error(error);
+    } finally {
+      markingRead.current.delete(job.uuid);
     }
+  };
+
+  const handleOpenExport = (job: ExportJobItem) => {
+    setSelectedExport(job);
+    setDownloadError(null);
+    setNotifOpen(false);
+    void handleMarkAsRead(job);
   };
 
   const handleMarkAllAsRead = async () => {
@@ -289,10 +303,8 @@ export default function Sidebar({
         setExportJobs((prev) =>
           prev.map((item) => ({
             ...item,
-            is_read: true,
-            read_at: nowIso,
-            matched_notification: item.matched_notification
-              ? { ...item.matched_notification, read_at: nowIso }
+            notification: item.notification
+              ? { ...item.notification, read_at: nowIso }
               : null,
           })),
         );
@@ -304,14 +316,16 @@ export default function Sidebar({
   };
 
   const handleDownloadExport = async (job: ExportJobItem) => {
-    if (job.status !== "completed" || downloadingUuid === job.uuid) return;
+    if (job.status !== "completed" || downloadingUuid) return;
 
     setDownloadingUuid(job.uuid);
+    setDownloadError(null);
     try {
       const statusResponse = await api.get(`/reports/export/${job.uuid}/status`);
       const signedUrl: string | null = statusResponse.data?.download_url;
 
       if (!signedUrl) {
+        setDownloadError({ uuid: job.uuid, message: "The report is no longer available to download." });
         await fetchExportJobs(true);
         return;
       }
@@ -330,7 +344,7 @@ export default function Sidebar({
       const startDate = job.filters?.start_date ?? "report";
       const endDate = job.filters?.end_date ?? "export";
       link.href = url;
-      link.setAttribute("download", `date-${startDate}, ${endDate}-reports.xlsx`);
+      link.download = job.file_name ?? `date-${startDate}, ${endDate}-reports.xlsx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -339,6 +353,7 @@ export default function Sidebar({
       await handleMarkAsRead(job);
     } catch (error) {
       console.error(error);
+      setDownloadError({ uuid: job.uuid, message: "The download failed. Try again." });
       await fetchExportJobs(true);
     } finally {
       setDownloadingUuid(null);
@@ -516,36 +531,39 @@ export default function Sidebar({
                       </div>
                     ) : (
                       exportJobs.map((job) => {
-                        const unread = isJobUnread(job);
-                        const dateRange =
-                          job.filters?.start_date && job.filters?.end_date
-                            ? `${job.filters.start_date} to ${job.filters.end_date}`
-                            : "Report Export";
+                        const unread = job.notification?.read_at === null;
+                        const filterDetails = getExportFilters(job)
+                          .map(({ label, value }) => `${label}: ${value}`)
+                          .join(" · ");
 
                         return (
                           <div
                             key={job.uuid}
-                            onClick={() => handleMarkAsRead(job)}
-                            className={`p-3.5 transition-colors cursor-pointer ${
+                            className={`p-3.5 transition-colors ${
                               unread
                                 ? "bg-cyan-50/60 hover:bg-cyan-50"
                                 : "bg-white hover:bg-gray-50"
                             }`}
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              aria-haspopup="dialog"
+                              onClick={() => handleOpenExport(job)}
+                              className="group flex w-full items-start justify-between gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-600"
+                            >
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-2">
                                   {unread && (
                                     <span className="w-2 h-2 rounded-full bg-[#17A2B8] shrink-0" />
                                   )}
-                                  <p className="text-sm font-semibold text-gray-800 truncate">
-                                    {dateRange}
-                                  </p>
-                                </div>
-                                <p className="text-xs text-gray-500 truncate mt-0.5">
-                                  UUID: {job.uuid}
-                                </p>
-                              </div>
+                                  <span className="truncate text-sm font-semibold text-gray-800 group-hover:underline">
+                                    {getExportDateRange(job) ?? "Report Export"}
+                                  </span>
+                                </span>
+                                <span className="mt-0.5 block wrap-anywhere text-xs text-gray-500">
+                                  {filterDetails || "No additional filters"}
+                                </span>
+                              </span>
                               <span
                                 className={`text-[11px] font-semibold px-2 py-0.5 rounded-full capitalize shrink-0 ${getStatusBadge(
                                   job.status,
@@ -553,7 +571,7 @@ export default function Sidebar({
                               >
                                 {job.status}
                               </span>
-                            </div>
+                            </button>
 
                             {(job.status === "pending" ||
                               job.status === "processing") && (
@@ -583,15 +601,18 @@ export default function Sidebar({
                               </p>
                             )}
 
-                            {job.status === "completed" && (
+                            {downloadError?.uuid === job.uuid && (
+                              <p role="alert" className="mt-2 text-xs text-red-700">
+                                {downloadError.message}
+                              </p>
+                            )}
+
+                            {job.status === "completed" && job.file_exists !== false && (
                               <div className="mt-2.5 flex items-center justify-end">
                                 <button
                                   type="button"
-                                  disabled={downloadingUuid === job.uuid}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleDownloadExport(job);
-                                  }}
+                                  disabled={downloadingUuid !== null}
+                                  onClick={() => handleDownloadExport(job)}
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold text-white bg-[#17A2B8] hover:bg-[#138496] disabled:opacity-50 transition-colors"
                                 >
                                   {downloadingUuid === job.uuid ? (
@@ -666,6 +687,86 @@ export default function Sidebar({
           </div>
         </div>
       </div>
+
+      <Dialog.Root
+        open={detailJob !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedExport(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Backdrop className="fixed inset-0 z-100000 bg-black/40" />
+          {detailJob && (
+            <Dialog.Popup
+              finalFocus={notifButtonRef}
+              className="fixed top-1/2 left-1/2 z-100001 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <Dialog.Title className="text-lg font-semibold text-gray-900">
+                    Export details
+                  </Dialog.Title>
+                  <Dialog.Description className="mt-1 text-sm text-gray-600">
+                    {getExportDateRange(detailJob) ?? "Job order report"}
+                  </Dialog.Description>
+                </div>
+                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${getStatusBadge(detailJob.status)}`}>
+                  {detailJob.status}
+                </span>
+              </div>
+
+              <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 border-y border-gray-200 py-4 text-sm">
+                {getExportFilters(detailJob).map(({ label, value }) => (
+                  <div key={label} className="contents">
+                    <dt className="text-gray-600">{label}</dt>
+                    <dd className="wrap-anywhere font-medium text-gray-900">{value}</dd>
+                  </div>
+                ))}
+                {detailJob.file_name && (
+                  <>
+                    <dt className="text-gray-600">File name</dt>
+                    <dd className="wrap-anywhere font-medium text-gray-900">{detailJob.file_name}</dd>
+                  </>
+                )}
+                {(detailJob.status === "pending" || detailJob.status === "processing") && (
+                  <>
+                    <dt className="text-gray-600">Progress</dt>
+                    <dd className="font-medium text-gray-900">{detailJob.progress}%</dd>
+                  </>
+                )}
+              </dl>
+
+              {detailJob.status === "failed" && (
+                <p className="mt-4 text-sm text-red-700">{detailJob.error_message || "Export processing failed."}</p>
+              )}
+              {detailJob.status === "expired" && (
+                <p className="mt-4 text-sm text-gray-600">This report has expired.</p>
+              )}
+              {detailJob.status === "completed" && detailJob.file_exists === false && (
+                <p className="mt-4 text-sm text-gray-600">The report file is unavailable.</p>
+              )}
+              {downloadError?.uuid === detailJob.uuid && (
+                <p role="alert" className="mt-4 text-sm text-red-700">{downloadError.message}</p>
+              )}
+
+              <div className="mt-5 flex flex-wrap justify-end gap-2">
+                <Dialog.Close render={<Button variant="outline" />}>Close</Dialog.Close>
+                {detailJob.status === "completed" && detailJob.file_exists !== false && (
+                  <Button
+                    type="button"
+                    className="bg-[#17A2B8] text-white hover:bg-[#138496]"
+                    disabled={downloadingUuid !== null}
+                    onClick={() => handleDownloadExport(detailJob)}
+                  >
+                    {downloadingUuid === detailJob.uuid ? <FaSpinner className="animate-spin" /> : <FaDownload />}
+                    {downloadingUuid === detailJob.uuid ? "Downloading..." : "Download Excel"}
+                  </Button>
+                )}
+              </div>
+            </Dialog.Popup>
+          )}
+        </Dialog.Portal>
+      </Dialog.Root>
     </aside>
   );
 }

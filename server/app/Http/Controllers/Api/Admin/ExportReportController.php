@@ -89,13 +89,14 @@ class ExportReportController extends Controller
                 ->count();
             abort_if($activeJobs >= 5, 429, 'Wait for one of your current exports to finish.');
 
+            $filters = $this->exportJobService->withFilterNames(collect([$validated]))->sole();
             UserExportLog::create(['user_id' => $user->id]);
             $job = ExportJob::create([
                 'user_id' => $user->id,
                 'uuid' => (string) Str::uuid(),
                 'status' => 'pending',
                 'progress' => 0,
-                'filters' => $validated,
+                'filters' => $filters,
             ]);
 
             ProcessExportReportJob::dispatch($job->id)->afterCommit();
@@ -107,6 +108,7 @@ class ExportReportController extends Controller
             'uuid' => $exportJob->uuid,
             'status' => $exportJob->status,
             'progress' => $exportJob->progress,
+            'filters' => $exportJob->filters,
         ], 202);
     }
 

@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Models\AreaManager;
 use App\Models\ExportJob;
 use App\Models\User;
 use App\Notifications\ExportReportCompletedNotification;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 
@@ -62,7 +64,12 @@ class ExportJobService
             $notificationsByUuid = $notifications->keyBy(fn ($n) => $n->data['uuid'] ?? null);
         }
 
-        $paginator->getCollection()->transform(function (ExportJob $job) use ($notificationsByUuid) {
+        $filtersByJobId = $this->withFilterNames(
+            $paginator->getCollection()->mapWithKeys(fn (ExportJob $job) => [$job->id => $job->filters ?? []])
+        );
+
+        $paginator->getCollection()->transform(function (ExportJob $job) use ($filtersByJobId, $notificationsByUuid) {
+            $job->setAttribute('display_filters', $filtersByJobId->get($job->id));
             $job->setAttribute('matched_notification', $notificationsByUuid->get($job->uuid));
             return $job;
         });
@@ -75,6 +82,35 @@ class ExportJobService
             'data' => $paginator,
             'unread_notifications_count' => $unreadNotificationsCount,
         ];
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $filterSets
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function withFilterNames(Collection $filterSets): Collection
+    {
+        $branchUserIds = $filterSets->whereNull('branch_name')->pluck('user_id')->filter()->unique();
+        $areaManagerIds = $filterSets->whereNull('area_manager_name')->pluck('area_manager_id')->filter()->unique();
+
+        $branchNames = $branchUserIds->isEmpty()
+            ? collect()
+            : User::whereKey($branchUserIds->all())->pluck('name', 'id');
+        $areaManagerNames = $areaManagerIds->isEmpty()
+            ? collect()
+            : AreaManager::whereKey($areaManagerIds->all())->pluck('name', 'id');
+
+        return $filterSets->map(function (array $filters) use ($branchNames, $areaManagerNames): array {
+            if (isset($filters['user_id'])) {
+                $filters['branch_name'] ??= $branchNames->get($filters['user_id']);
+            }
+
+            if (isset($filters['area_manager_id'])) {
+                $filters['area_manager_name'] ??= $areaManagerNames->get($filters['area_manager_id']);
+            }
+
+            return $filters;
+        });
     }
 
     public function expireOldJobsForUser(int $userId): void

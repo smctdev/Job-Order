@@ -519,7 +519,7 @@ const handleExport = async () => {
           new CustomEvent("export-job-started", {
             detail: {
               ...response.data,
-              filters: payload,
+              filters: response.data.filters ?? payload,
               created_at: new Date().toISOString(),
             },
           }),
