@@ -19,7 +19,7 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['https://job-order.smctgroup.ph','http://localhost:3000'],
+    'allowed_origins' => ['https://job-order.smctgroup.ph'],
 
     'allowed_origins_patterns' => [],
 
