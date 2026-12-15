@@ -28,7 +28,6 @@ use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Options;
 use OpenSpout\Writer\XLSX\Writer;
 use Throwable;
-use Illuminate\Support\Facades\Auth;
 
 
 class ProcessExportReportJob implements ShouldQueue
@@ -467,6 +466,7 @@ class ProcessExportReportJob implements ShouldQueue
             'status' => 'completed',
             'progress' => 100,
             'file_path' => $relativePath,
+            'error_message' => null,
         ]);
 
         $user->notify(new ExportReportCompletedNotification($exportJob->fresh()));

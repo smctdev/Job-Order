@@ -316,8 +316,9 @@ export default function Sidebar({
         return;
       }
 
-      const normalizedUrl = signedUrl.replace(/^\/api\/v1/, "");
-      const fileResponse = await api.get(normalizedUrl, {
+      const apiBase = new URL(api.defaults.baseURL ?? "/", window.location.origin);
+      const downloadUrl = new URL(signedUrl, apiBase);
+      const fileResponse = await api.get(downloadUrl.href, {
         responseType: "blob",
       });
 
@@ -601,7 +602,7 @@ export default function Sidebar({
                                   ) : (
                                     <>
                                       <FaDownload />
-                                      <span>Download .xlsx</span>
+                                      <span>Download</span>
                                     </>
                                   )}
                                 </button>
