@@ -96,6 +96,7 @@ export default function Sidebar({
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isLoadingExports, setIsLoadingExports] = useState<boolean>(false);
   const [selectedExport, setSelectedExport] = useState<ExportJobItem | null>(null);
+  const [exportDetailsOpen, setExportDetailsOpen] = useState(false);
   const [downloadingUuid, setDownloadingUuid] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<{ uuid: string; message: string } | null>(null);
 
@@ -288,6 +289,7 @@ export default function Sidebar({
 
   const handleOpenExport = (job: ExportJobItem) => {
     setSelectedExport(job);
+    setExportDetailsOpen(true);
     setDownloadError(null);
     setNotifOpen(false);
     void handleMarkAsRead(job);
@@ -689,8 +691,9 @@ export default function Sidebar({
       </div>
 
       <Dialog.Root
-        open={detailJob !== null}
-        onOpenChange={(open) => {
+        open={exportDetailsOpen}
+        onOpenChange={setExportDetailsOpen}
+        onOpenChangeComplete={(open) => {
           if (!open) setSelectedExport(null);
         }}
       >
