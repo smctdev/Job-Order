@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\Admin\RoleAndPermissionController;
 use App\Http\Controllers\Api\Admin\TargetIncomeController;
 use App\Http\Controllers\Api\Admin\TicketBrandController;
 use App\Http\Controllers\Api\Admin\TicketCategoryController;
+use App\Http\Controllers\Api\Admin\ExportReportController;
 use App\Http\Controllers\Api\TicketController;
 use App\Http\Controllers\Api\UsersController;
 use App\Http\Controllers\Api\UserDashboardController;
@@ -94,6 +95,14 @@ Route::middleware('auth:sanctum')->group(function () {
         });
         Route::get('user-selection-options', [UsersController::class, 'userSelectionOptions']);
         Route::get('area-manager-selection-options', [AreaManagerController::class, 'areaManagerSelectionOptions']);
+
+        Route::get('reports/export', [ExportReportController::class, 'index']);
+        Route::post('reports/export', [ExportReportController::class, 'start'])->middleware('throttle:5,1,admin-exports');
+        Route::get('reports/export/{uuid}/status', [ExportReportController::class, 'status']);
+        Route::patch('reports/export/read-all', [ExportReportController::class, 'markAllAsRead']);
+        Route::patch('reports/export/{uuid}/read', [ExportReportController::class, 'markAsRead']);
+        Route::get('reports/{jobOrder}', [ReportController::class, 'show']);
+        Route::get('reports/export/{uuid}/download', [ExportReportController::class, 'download'])->name('api.v1.reports.export.download');
     });
 
     // EMPLOYEE ROLE ROUTES
