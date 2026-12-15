@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Http\Resources\ExportReportResource;
-use App\Models\ActivityLog;
 use App\Models\ExportJob;
 use App\Models\JobOrderDetail;
 use App\Models\User;
@@ -29,6 +28,8 @@ use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Options;
 use OpenSpout\Writer\XLSX\Writer;
 use Throwable;
+use Illuminate\Support\Facades\Auth;
+
 
 class ProcessExportReportJob implements ShouldQueue
 {
@@ -465,12 +466,9 @@ class ProcessExportReportJob implements ShouldQueue
         $writer->close();
 
         if ($processedRecords > 0) {
-            ActivityLog::create([
-                'log_name' => 'JobOrder',
-                'description' => "Exported {$processedRecords} job order details in reports.",
-                'causer_type' => get_class($user),
-                'causer_id' => $user->id,
-            ]);
+             activity()
+                ->causedBy(Auth::user())
+                ->log("Exported {$processedRecords} job order details in reports.");
         }
 
         $exportJob->update([
