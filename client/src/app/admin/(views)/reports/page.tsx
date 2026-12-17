@@ -20,6 +20,7 @@ import { DateRange } from "react-day-picker";
 import Swal from "sweetalert2";
 import { toast } from "react-hot-toast";
 import ViewJobOrder from "@/components/view-job-order";
+import ExcelJS from "exceljs";
 import {
   Modal,
   ModalBody,
@@ -480,7 +481,7 @@ const Reports = () => {
     setIsRefresh(true);
   };
 
-  const handleExport = async () => {
+const handleExport = async () => {
     setIsExporting(true);
     try {
       const response = await api.get("/export-reports", {
@@ -491,16 +492,57 @@ const Reports = () => {
       });
 
       if (response.status === 200) {
-        const worksheet = XLSX.utils.json_to_sheet(response.data.data);
-        const workbook = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(workbook, worksheet, "Reports");
+        const exportData = response.data.data;
 
-        const excelBuffer = XLSX.write(workbook, {
-          bookType: "xlsx",
-          type: "array",
+        if (!exportData || exportData.length === 0) {
+          toast.error("No data available to export.");
+          return;
+        }
+
+        const workbook = new ExcelJS.Workbook();
+        const worksheet = workbook.addWorksheet("Reports");
+
+        const headers = Object.keys(exportData[0]);
+        worksheet.columns = headers.map((key) => ({
+          header: key,
+          key: key,
+          width: 20,
+        }));
+
+        worksheet.views = [{ state: "frozen", ySplit: 1 }];
+
+        const headerRow = worksheet.getRow(1);
+        headerRow.font = { bold: true };
+
+        const statusKey = headers.find((key) =>
+          key.toLowerCase().includes("status"),
+        );
+
+        exportData.forEach((rowItem: any) => {
+          const row = worksheet.addRow(rowItem);
+
+          const rawStatus = statusKey ? rowItem[statusKey] : "";
+          const statusValue = String(rawStatus ?? "")
+            .trim()
+            .toLowerCase();
+
+          if (statusValue === "cancelled" || statusValue === "canceled") {
+            row.eachCell({ includeEmpty: true }, (cell) => {
+              cell.fill = {
+                type: "pattern",
+                pattern: "solid",
+                fgColor: { argb: "FFFFCCCC" },
+              };
+              // cell.font = {
+              //   color: { argb: "FF990000" },
+              // };
+            });
+          }
         });
+
+        const excelBuffer = await workbook.xlsx.writeBuffer();
         const blob = new Blob([excelBuffer], {
-          type: "application/octet-stream",
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         });
 
         let item: any = {};
@@ -518,7 +560,7 @@ const Reports = () => {
           );
         }
 
-        const fileName = `${filterItems.branch && `branch-${item?.branch?.name}-`}${filterItems.area_manager && `area-manager-${item?.area_manager?.name}-`}${filterItems.date_range && `date-${filterItems.date_range}-`}${filterItems.job_order_type && `job-order-type-${filterItems.job_order_type}-`}reports.xlsx`;
+        const fileName = `${filterItems.branch ? `branch-${item?.branch?.name}-` : ""}${filterItems.area_manager ? `area-manager-${item?.area_manager?.name}-` : ""}${filterItems.date_range ? `date-${filterItems.date_range}-` : ""}${filterItems.job_order_type ? `job-order-type-${filterItems.job_order_type}-` : ""}reports.xlsx`;
 
         const saveFileName = !HAS_FILTER_APPLIED
           ? "all-data-of-job-request-reports.xlsx"
@@ -528,6 +570,7 @@ const Reports = () => {
       }
     } catch (error) {
       console.error(error);
+      toast.error("Failed to export reports.");
     } finally {
       setIsExporting(false);
     }

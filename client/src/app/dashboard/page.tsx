@@ -67,6 +67,7 @@ import {
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
 import { EMPLOYEE_ACCESS } from "@/lib/permissions";
+import ExcelJS from "exceljs";
 
 const Dashboard = () => {
   const {
@@ -595,29 +596,60 @@ const Dashboard = () => {
     handleExportChecking();
   }, [date, searchTerm, isExport]);
 
-  const handleExport = () => {
-    if (dataToExport.length === 0 || !dataToExport || isChecking) return;
+  const handleExport = async () => {
+    if (!dataToExport || dataToExport.length === 0 || isChecking) return 0;
 
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Reports");
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet("Reports");
 
-    const excelBuffer = XLSX.write(workbook, {
-      bookType: "xlsx",
-      type: "array",
-    });
+    const headers = Object.keys(dataToExport[0]);
+
+    worksheet.columns = headers.map((key) => ({
+      header: key,
+      key: key,
+      width: 20,
+    }));
+
+    worksheet.views = [{ state: "frozen", ySplit: 1 }];
+
+    const headerRow = worksheet.getRow(1);
+    headerRow.font = { bold: true };
+
+    const statusKey = headers.find((key) =>
+      key.toLocaleLowerCase().includes("status"),
+    );
+
+    dataToExport.forEach((item:any)=>{
+      const row = worksheet.addRow(item);
+      
+      const rawStatus = statusKey ? item[statusKey] : "";
+      const statusValue = String(rawStatus ?? "").trim().toLowerCase();
+
+      if(statusValue === "cancelled" || statusValue === "canceled"){
+        row.eachCell({ includeEmpty: true }, (cell)=> {
+          cell.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FFFFCCCC"},
+
+          };
+          // cell.font = {
+          //   color : {argb: "FF990000"}
+          // }
+        })
+      }
+    })
+
+    const excelBuffer = await workbook.xlsx.writeBuffer();
     const blob = new Blob([excelBuffer], {
-      type: "application/octet-stream",
+      type: "application/vnd.openxmlformats-officedocument.spreedsheetml.sheet",
     });
 
-    const dateFromTo =
-      date?.from &&
-      date?.to &&
-      `${format(date?.from, "LLL dd, y")} to ${format(date?.to, "LLL dd, y")}`;
+    const dateFromTo = date?.from && date?.to ? `${format(date.from, "LLL dd, y")} to ${format(date.to, "LLL dd, y")}` : `All Dates`;
 
-    const saveFileName = searchTerm
-      ? `(Searched: ${searchTerm}) ${dateFromTo}.xlsx`
-      : `${dateFromTo} Reports.xlsx`;
+    const sanitizedSearch = searchTerm?.replace(/[/\\?%*:|"<>]/g, "-");
+    const saveFileName = sanitizedSearch
+    ? `(Searched: ${sanitizedSearch}) ${dateFromTo}.xlsx` : `${dateFromTo} Reports.xlsx`;
 
     saveAs(blob, saveFileName);
 
@@ -628,20 +660,20 @@ const Dashboard = () => {
       to: new Date(),
     });
 
-    toast.error(
+    toast.success(
       "Export Ready! After saving the file, Please check your downloads folder.",
       {
         position: "bottom-center",
         duration: 5000,
-        icon: "✅",
-        style: {
+        icon : "✅",
+        style:{
           borderRadius: "15px",
-          background: "green",
-          color: "#fff",
-          padding: "15px",
-        },
-      },
-    );
+          background:"green",
+          color:"#fff",
+          padding:"15px"
+        }
+      }
+    )
   };
 
   const handleViewExport = () => {
