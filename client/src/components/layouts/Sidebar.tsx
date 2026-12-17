@@ -109,6 +109,11 @@ export default function Sidebar({
   const pathname = usePathname();
   const detailJob = exportJobs.find((job) => job.uuid === selectedExport?.uuid) ?? selectedExport;
 
+  const hasActiveExport = useMemo(
+    () => exportJobs.some((job) => job.status === "pending" || job.status === "processing"),
+    [exportJobs],
+  );
+
   const fetchExportJobs = useCallback(async (silent = false) => {
     if (!silent) {
       setIsLoadingExports(true);
@@ -517,6 +522,15 @@ export default function Sidebar({
                 aria-label="Export notifications"
                 className="relative p-2.5 rounded-full hover:bg-gray-100 text-gray-600 transition-colors"
               >
+                {hasActiveExport && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 left-1 flex h-2.5 w-2.5"
+                  >
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#17A2B8] opacity-75" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#17A2B8] ring-2 ring-white" />
+                  </span>
+                )}
                 <FaBell className="text-lg" />
                 {unreadCount > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 min-w-5 h-5 px-1 rounded-full bg-[#17A2B8] text-white text-[11px] font-bold flex items-center justify-center">
