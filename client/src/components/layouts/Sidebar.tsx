@@ -99,6 +99,7 @@ export default function Sidebar({
   const [exportDetailsOpen, setExportDetailsOpen] = useState(false);
   const [downloadingUuid, setDownloadingUuid] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<{ uuid: string; message: string } | null>(null);
+  const [pendingTicketCount, setPendingTicketCount] = useState<number>(0);
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -362,6 +363,21 @@ export default function Sidebar({
     }
   };
 
+  useEffect(() => {
+    if (!user?.is_admin) return;
+
+    const fetchPendingTickets = async () => {
+      try {
+        const response = await api.get("/tickets/pending-count");
+        setPendingTicketCount(response.data.total_pending_tickets ?? 0);
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    fetchPendingTickets();
+  }, [user?.is_admin, pathname]);
+
   const handleLogoutUser = () => {
     try {
       Swal.fire({
@@ -440,17 +456,33 @@ export default function Sidebar({
               <TooltipTrigger className="w-full">
                 <li className="flex items-center w-full">
                   <Link
-                    className={`flex items-center gap-4 hover:bg-blue-100 transition-all w-full ${
+                    className={`relative flex items-center gap-4 hover:bg-blue-100 transition-all w-full ${
                       !isSidebarOpen && "justify-center"
                     } p-3 rounded-lg text-blue-700 ${
                       isActive(item.href) && "bg-blue-100"
                     }`}
                     href={item.href}
                   >
-                    <item.icon className="w-6 h-6 text-center" />
+                    <item.icon className="w-6 h-6 text-center shrink-0" />
                     {isSidebarOpen && (
-                      <span className="whitespace-nowrap">{item.name}</span>
+                      <span className="whitespace-nowrap flex-1 text-left">
+                        {item.name}
+                      </span>
                     )}
+
+                    {item.href === "/tickets" &&
+                      user?.is_admin &&
+                      pendingTicketCount > 0 && (
+                        <span
+                          className={`${
+                            isSidebarOpen
+                              ? "ml-auto px-2 py-0.5 text-xs"
+                              : "absolute top-1.5 right-1.5 px-1.5 py-0.5 text-[10px] leading-none"
+                          } font-bold text-white bg-red-600 rounded-full`}
+                        >
+                          {pendingTicketCount}
+                        </span>
+                      )}
                   </Link>
                 </li>
               </TooltipTrigger>

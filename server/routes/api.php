@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\Admin\ExportReportController;
 use App\Http\Controllers\Api\TicketController;
 use App\Http\Controllers\Api\UsersController;
 use App\Http\Controllers\Api\UserDashboardController;
+use App\Http\Controllers\Api\BranchPersonnelController;
 use App\Models\JobOrder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
@@ -66,6 +67,7 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::delete('manage-job-order-detail/{job_order_detail}/delete', 'destroy');
         });
         Route::controller(TicketController::class)->group(function () {
+            Route::get('/tickets/pending-count', 'pendingCount');
             Route::patch('/tickets/{ticket}/{title}', 'updateTicketStatus');
             Route::patch('/tickets/add-note/{ticket}/add-note', 'addNoteToTicket');
             Route::delete('/notes/{note}/delete', 'deleteNote');
@@ -115,6 +117,10 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::post('add-receipt/{job_order}', 'addReceipt');
             Route::post('create-job-order', 'store');
         });
+        Route::controller(BranchPersonnelController::class)->group(function () {
+            Route::get('branch-personnel', 'index');
+        });
+        
         Route::get('branch-mechanics', [MechanicController::class, 'branchMechanic']);
         Route::get('branch-stats', [UserDashboardController::class, 'index']);
         Route::get('get-job-order-number', function () {
