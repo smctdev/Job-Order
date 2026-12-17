@@ -532,108 +532,141 @@ export default function Sidebar({
                         No export reports found.
                       </div>
                     ) : (
-                      exportJobs.map((job) => {
-                        const unread = job.notification?.read_at === null;
-                        const filterDetails = getExportFilters(job)
-                          .map(({ label, value }) => `${label}: ${value}`)
-                          .join(" · ");
+                      Object.entries(
+                        exportJobs.reduce<Record<string, typeof exportJobs>>(
+                          (groups, job) => {
+                            const parsedDate = job.created_at
+                              ? new Date(job.created_at)
+                              : null;
+                            const groupKey =
+                              parsedDate && !Number.isNaN(parsedDate.getTime())
+                                ? parsedDate.toLocaleDateString("en-US", {
+                                    month: "short",
+                                    day: "numeric",
+                                    year: "numeric",
+                                  })
+                                : "Other";
 
-                        return (
-                          <div
-                            key={job.uuid}
-                            className={`p-3.5 transition-colors ${
-                              unread
-                                ? "bg-cyan-50/60 hover:bg-cyan-50"
-                                : "bg-white hover:bg-gray-50"
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              aria-haspopup="dialog"
-                              onClick={() => handleOpenExport(job)}
-                              className="group flex w-full items-start justify-between gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-600"
-                            >
-                              <span className="min-w-0 flex-1">
-                                <span className="flex items-center gap-2">
-                                  {unread && (
-                                    <span className="w-2 h-2 rounded-full bg-[#17A2B8] shrink-0" />
-                                  )}
-                                  <span className="truncate text-sm font-semibold text-gray-800 group-hover:underline">
-                                    {getExportDateRange(job) ?? "Report Export"}
-                                  </span>
-                                </span>
-                                <span className="mt-0.5 block wrap-anywhere text-xs text-gray-500">
-                                  {filterDetails || "No additional filters"}
-                                </span>
-                              </span>
-                              <span
-                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full capitalize shrink-0 ${getStatusBadge(
-                                  job.status,
-                                )}`}
+                            if (!groups[groupKey]) {
+                              groups[groupKey] = [];
+                            }
+                            groups[groupKey].push(job);
+                            return groups;
+                          },
+                          {},
+                        ),
+                      ).map(([dateLabel, jobs]) => (
+                        <div key={dateLabel} className="divide-y divide-gray-200">
+                          <div className="px-3.5 py-2 bg-gray-50/90 flex items-center gap-2 text-[11px] font-medium text-gray-400">
+                            <span className="h-px flex-1 bg-gray-200" />
+                            <span className="shrink-0">{dateLabel}</span>
+                            <span className="h-px flex-1 bg-gray-200" />
+                          </div>
+
+                          {jobs.map((job) => {
+                            const unread = job.notification?.read_at === null;
+                            const filterDetails = getExportFilters(job)
+                              .map(({ label, value }) => `${label}: ${value}`)
+                              .join(" · ");
+
+                            return (
+                              <div
+                                key={job.uuid}
+                                className={`p-3.5 transition-colors ${
+                                  unread
+                                    ? "bg-cyan-50/60 hover:bg-cyan-50"
+                                    : "bg-white hover:bg-gray-50"
+                                }`}
                               >
-                                {job.status}
-                              </span>
-                            </button>
-
-                            {(job.status === "pending" ||
-                              job.status === "processing") && (
-                              <div className="mt-2.5">
-                                <div className="flex justify-between text-[11px] text-gray-600 mb-1">
-                                  <span>Generating Excel file...</span>
-                                  <span className="font-semibold">
-                                    {job.progress}%
-                                  </span>
-                                </div>
-                                <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                                  <div
-                                    className="h-full bg-[#17A2B8] transition-all duration-300"
-                                    style={{ width: `${job.progress}%` }}
-                                  />
-                                </div>
-                              </div>
-                            )}
-
-                            {job.status === "failed" && (
-                              <p className="mt-2 text-xs text-red-600 flex items-center gap-1.5">
-                                <FaExclamationCircle className="shrink-0" />
-                                <span>
-                                  {job.error_message ||
-                                    "Export processing failed."}
-                                </span>
-                              </p>
-                            )}
-
-                            {downloadError?.uuid === job.uuid && (
-                              <p role="alert" className="mt-2 text-xs text-red-700">
-                                {downloadError.message}
-                              </p>
-                            )}
-
-                            {job.status === "completed" && job.file_exists !== false && (
-                              <div className="mt-2.5 flex items-center justify-end">
                                 <button
                                   type="button"
-                                  disabled={downloadingUuid !== null}
-                                  onClick={() => handleDownloadExport(job)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold text-white bg-[#17A2B8] hover:bg-[#138496] disabled:opacity-50 transition-colors"
+                                  aria-haspopup="dialog"
+                                  onClick={() => handleOpenExport(job)}
+                                  className="group flex w-full items-start justify-between gap-2 rounded text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cyan-600"
                                 >
-                                  {downloadingUuid === job.uuid ? (
-                                    <>
-                                      <FaSpinner className="animate-spin" />
-                                      <span>Downloading...</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <FaDownload />
-                                      <span>Download</span>
-                                    </>
-                                  )}
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-2">
+                                      {unread && (
+                                        <span className="w-2 h-2 rounded-full bg-[#17A2B8] shrink-0" />
+                                      )}
+                                      <span className="truncate text-sm font-semibold text-gray-800 group-hover:underline">
+                                        {getExportDateRange(job) ?? "Report Export"}
+                                      </span>
+                                    </span>
+                                    <span className="mt-0.5 block wrap-anywhere text-xs text-gray-500">
+                                      {filterDetails || "No additional filters"}
+                                    </span>
+                                  </span>
+                                  <span
+                                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-full capitalize shrink-0 ${getStatusBadge(
+                                      job.status,
+                                    )}`}
+                                  >
+                                    {job.status}
+                                  </span>
                                 </button>
+
+                                {(job.status === "pending" ||
+                                  job.status === "processing") && (
+                                  <div className="mt-2.5">
+                                    <div className="flex justify-between text-[11px] text-gray-600 mb-1">
+                                      <span>Generating Excel file...</span>
+                                      <span className="font-semibold">
+                                        {job.progress}%
+                                      </span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full bg-[#17A2B8] transition-all duration-300"
+                                        style={{ width: `${job.progress}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+
+                                {job.status === "failed" && (
+                                  <p className="mt-2 text-xs text-red-600 flex items-center gap-1.5">
+                                    <FaExclamationCircle className="shrink-0" />
+                                    <span>
+                                      {job.error_message ||
+                                        "Export processing failed."}
+                                    </span>
+                                  </p>
+                                )}
+
+                                {downloadError?.uuid === job.uuid && (
+                                  <p role="alert" className="mt-2 text-xs text-red-700">
+                                    {downloadError.message}
+                                  </p>
+                                )}
+
+                                {job.status === "completed" && job.file_exists !== false && (
+                                  <div className="mt-2.5 flex items-center justify-end">
+                                    <button
+                                      type="button"
+                                      disabled={downloadingUuid !== null}
+                                      onClick={() => handleDownloadExport(job)}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold text-white bg-[#17A2B8] hover:bg-[#138496] disabled:opacity-50 transition-colors"
+                                    >
+                                      {downloadingUuid === job.uuid ? (
+                                        <>
+                                          <FaSpinner className="animate-spin" />
+                                          <span>Downloading...</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <FaDownload />
+                                          <span>Download</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                )}
                               </div>
-                            )}
-                          </div>
-                        );
-                      })
+                            );
+                          })}
+                        </div>
+                      ))
                     )}
                   </div>
                 </div>
