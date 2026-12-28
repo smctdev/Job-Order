@@ -1,8 +1,8 @@
 // components/PreviewPrint.tsx
 "use client";
 
-import { format } from "date-fns";
 import phpCurrency from "@/utils/phpCurrency";
+import formatDate from "@/utils/format-date";
 import {
   DiagnosisKeys,
   DiagnosisState,
@@ -19,8 +19,7 @@ import {
 import { jobItems } from "@/constants/job-items";
 import { partsItems } from "@/constants/part-items";
 import { motorsdiagnosisItems } from "@/constants/motors-diagnosis";
-import NextServiceScheduleView from "./NextServiceScheduleView";
-import CustomerGridView from "./CustomerGridView";
+import { trimotorsdiagnosisItems } from "@/constants/trimotors-diagnosis";
 
 interface PreviewJobOrderProps {
   data: {
@@ -35,7 +34,6 @@ interface PreviewJobOrderProps {
     estimatedRepairTime: string;
     repairStart: string;
     repairEnd: string;
-    // fuelLevel: string;
     mileage: string;
     motorcycleUnit: string;
     remarks: string;
@@ -58,46 +56,38 @@ interface PreviewJobOrderProps {
     mechanic: string[];
     jobOrderNumber: string;
     transactionCode: string;
-    assignedMechanics: string[];
+    assignedMechanics: any[];
     receiptNumber: string;
+    dealersName?: string;
+    status?: string;
+    reasonForCancellation?: string;
   };
   hasRestData?: boolean;
 }
 
-const PreviewPrint = ({ data, hasRestData }: PreviewJobOrderProps) => {
-  // Safely calculate totals with fallbacks
+const PreviewPrint = ({ data }: PreviewJobOrderProps) => {
   const jobTotal = Object.values(data.jobAmounts || {}).reduce(
     (s: number, v) => s + (Number(v) || 0),
     0,
-  )!;
+  );
   const partsTotal = Object.values(data.partsAmounts || {}).reduce(
     (s: number, v) => s + (Number(v) || 0),
     0,
-  )!;
+  );
   const grandTotal = jobTotal + partsTotal;
-
-  // Helper function to safely get amount values
-  const getJobAmount = (key: string): number => {
-    return data.jobAmounts[key as keyof typeof data.jobAmounts] || 0;
-  };
-
-  const getPartsAmount = (key: string): number => {
-    return data.partsAmounts[key as keyof typeof data.partsAmounts] || 0;
-  };
-
-  const getPartsQuantity = (key: string): number => {
-    if (!data.partsQuantity) return 1;
-    return data.partsQuantity[key as keyof PartsQuantity] || 1;
-  };
 
   const formatCurrency = (amount: number | undefined): string => {
     if (amount === undefined || amount === null) return "";
     return phpCurrency(amount);
   };
 
+  const getDiagnosisLabel = (key: string): string =>
+    [...trimotorsdiagnosisItems, ...motorsdiagnosisItems].find(
+      (it) => it.key === key,
+    )?.label || key;
+
   const getCouponName = (couponId: string | undefined): string => {
     if (!couponId) return "";
-
     const coupons = [
       { id: 1, name: "Coupon 1" },
       { id: 2, name: "Coupon 2" },
@@ -106,579 +96,629 @@ const PreviewPrint = ({ data, hasRestData }: PreviewJobOrderProps) => {
       { id: 5, name: "Coupon 5" },
       { id: 6, name: "Coupon 6" },
     ];
-
     return (
       coupons.find((c) => c.name === couponId)?.name || `Coupon ${couponId}`
     );
   };
 
-  // Helper function to format brand and part number display
-  const formatPartDetail = (partKey: string): string => {
-    const brand = data.partsBrand?.[partKey as keyof PartsBrand];
-    const partNo = data.partsNumber?.[partKey as keyof PartsNumber];
+  // Parse "(CODE) - Branch Name" into code & branchName matching ViewJobOrder
+  const branchCodeMatch = data.branch?.match(/\(([^)]+)\)/);
+  const branchCode =
+    branchCodeMatch?.[1] ||
+    data.branch?.replace("(", "").replace(")", "").split(" ")[0] ||
+    "";
+  const branchName = data.branch?.includes(" - ")
+    ? data.branch.split(" - ").slice(1).join(" - ")
+    : data.branch || "N/A";
 
-    if (brand && partNo) {
-      return `${brand}-${partNo}`;
-    } else if (brand) {
-      return brand;
-    } else if (partNo) {
-      return `#${partNo}`;
-    }
-    return "";
-  };
+  const mechanicNames =
+    data.assignedMechanics
+      ?.map((m: any) => (typeof m === "string" ? m : m.name))
+      .join(", ") || "";
 
-  // Check if part is selected and has quantity
-  const isPartSelected = (partKey: string): boolean => {
-    return !!(
-      data.partsReplacement?.[partKey as keyof PartsReplacement] &&
-      getPartsQuantity(partKey) > 0
-    );
-  };
+  // Normalize NG Diagnosis items into ViewJobOrder's array shape
+  const normalizedDiagnosis = Object.entries(data.diagnosis || {})
+    .filter(([, val]) => val?.status === "ng")
+    .map(([key, val], idx) => ({
+      id: idx,
+      title: key,
+      status: val.status || "ng",
+      remarks: val.remarks || "",
+    }));
 
-  // Get job item label
+  // Normalize Job Requests (regular + othersItems)
   const jobMap = Object.fromEntries(
     jobItems.map((item) => [item.key, item.label]),
   );
 
-  const getJobItemLabel = (key: string): string => {
-    return jobMap[key] || key;
-  };
+  const regularJobKeys = [
+    "coupon",
+    "changeOil",
+    "overhaul",
+    "chainSprocket",
+    "carburetor",
+    "brakeSystem",
+    "steeringSystem",
+    "suspensionSystem",
+    "wheelsSpokes",
+    "wheelAdjustment",
+    "batteryCharging",
+    "minorElectrical",
+    "majorElectrical",
+    "installAccessories",
+    "generalCheckup",
+    "warrantyRepair",
+    "cvtCleaning",
+    "minorTuneUp",
+    "majorTuneUp",
+    "throttleBodyCleaning",
+    "replaceBrakePad",
+    "replaceBrakeShoe",
+    "checkUpCVT",
+    "replaceCVTParts",
+    "replaceCoolant",
+    "adjustBallRace",
+    "replaceBallRace",
+    "replaceForkOilAndOilSeal",
+    "upholstery",
+    "contractor",
+  ];
 
-  // Get part label
+  const normalizedRegularJobs = regularJobKeys
+    .filter((key) => {
+      if (key === "coupon") {
+        return !!(data.jobRequest?.coupon && data.jobRequest?.selectedCoupon);
+      }
+      return !!data.jobRequest?.[key as keyof JobRequest];
+    })
+    .map((key) => {
+      if (key === "coupon") {
+        const couponName = getCouponName(data.jobRequest.selectedCoupon);
+        return {
+          category: `Coupon - ${couponName}`,
+          part_brand: data.jobRequest.couponBrand || "n/a",
+          amount:
+            data.jobAmounts?.[
+              "selectedCoupon" as keyof typeof data.jobAmounts
+            ] || 0,
+        };
+      }
+      return {
+        category: jobMap[key] || key,
+        part_brand: "n/a",
+        amount: data.jobAmounts?.[key as keyof typeof data.jobAmounts] || 0,
+      };
+    });
+
+  const normalizedOtherJobs = (
+    data.jobRequest?.others && data.jobRequest?.othersItems
+      ? data.jobRequest.othersItems
+      : []
+  ).map((item: JobOthersItem) => ({
+    category: item.description,
+    part_brand: "n/a",
+    amount: Number(item.amount) || 0,
+  }));
+
+  const allJobs = [...normalizedRegularJobs, ...normalizedOtherJobs];
+
+  // Normalize Parts Replacement (regular + partsOthersItems)
   const partsMap = Object.fromEntries(
     partsItems.map((item) => [item.key, item.label]),
   );
 
-  const getPartLabel = (key: string): string => {
-    return partsMap[key] || key.replace(/([A-Z])/g, " $1").trim();
-  };
+  const regularPartKeys = [
+    "engineOil",
+    "drainPlugWasher",
+    "tappetORing",
+    "sparkPlug",
+    "airCleanerElement",
+    "brakeShoePads",
+    "gaskets",
+    "battery",
+    "chainSprocketBelt",
+    "fuelHose",
+    "tiresTubesFlaps",
+    "bulbs",
+    "bearings",
+    "springs",
+    "rubberPartsOilSeal",
+    "plasticParts",
+    "brakeFluid",
+    "coolant",
+    "gearOil",
+    "oilFilter",
+    "rag",
+    "grease",
+  ];
 
-  // Check if a regular job is selected
-  const isRegularJobSelected = (jobKey: string): boolean => {
-    if (jobKey === "coupon") {
-      return !!(data.jobRequest.coupon && data.jobRequest.selectedCoupon);
+  const normalizedRegularParts = regularPartKeys
+    .filter((key) => {
+      const qty = data.partsQuantity?.[key as keyof PartsQuantity] ?? 1;
+      return !!(
+        data.partsReplacement?.[key as keyof PartsReplacement] && qty > 0
+      );
+    })
+    .map((key) => ({
+      category: partsMap[key] || key.replace(/([A-Z])/g, " $1").trim(),
+      quantity: data.partsQuantity?.[key as keyof PartsQuantity] ?? 1,
+      part_brand: data.partsBrand?.[key as keyof PartsBrand] || "",
+      part_number: data.partsNumber?.[key as keyof PartsNumber] || "",
+      amount: data.partsAmounts?.[key as keyof typeof data.partsAmounts] || 0,
+    }));
+
+  const normalizedOtherParts = (
+    data.partsReplacement?.partsOthers &&
+    data.partsReplacement?.partsOthersItems
+      ? data.partsReplacement.partsOthersItems
+      : []
+  ).map((item: PartsOthersItem) => ({
+    category: item.description,
+    quantity: item.quantity,
+    part_brand: item.brand || "",
+    part_number: item.partNumber || "",
+    amount: Number(item.amount) || 0,
+  }));
+
+  const allParts = [...normalizedRegularParts, ...normalizedOtherParts];
+  const maxItems = Math.max(allJobs.length, allParts.length);
+
+  const formatPartDetail = (part: {
+    part_brand?: string;
+    part_number?: string;
+  }): string => {
+    if (part?.part_brand && part?.part_number) {
+      return `${part.part_brand}-${part.part_number}`;
+    } else if (part?.part_brand) {
+      return part.part_brand;
+    } else if (part?.part_number) {
+      return `#${part.part_number}`;
     }
-    return !!data.jobRequest[jobKey as keyof JobRequest];
-  };
-
-  // Get all selected regular jobs
-  const getSelectedRegularJobs = () => {
-    const jobKeys = [
-      "coupon",
-      "changeOil",
-      "overhaul",
-      "chainSprocket",
-      "carburetor",
-      "brakeSystem",
-      "steeringSystem",
-      "suspensionSystem",
-      "wheelsSpokes",
-      "wheelAdjustment",
-      "batteryCharging",
-      "minorElectrical",
-      "majorElectrical",
-      "installAccessories",
-      "generalCheckup",
-      "warrantyRepair",
-      "cvtCleaning",
-      "minorTuneUp",
-      "majorTuneUp",
-      "throttleBodyCleaning",
-      "replaceBrakePad",
-      "replaceBrakeShoe",
-      "checkUpCVT",
-      "replaceCVTParts",
-      "replaceCoolant",
-      "adjustBallRace",
-      "replaceBallRace",
-      "replaceForkOilAndOilSeal",
-      "upholstery",
-      "contractor",
-    ];
-    return jobKeys.filter((key) => isRegularJobSelected(key));
-  };
-
-  // Get all job others items
-  const getJobOthersItems = (): JobOthersItem[] => {
-    if (data.jobRequest.others && data.jobRequest.othersItems) {
-      return data.jobRequest.othersItems;
-    }
-    return [];
-  };
-
-  // Get all regular selected parts
-  const getSelectedRegularParts = () => {
-    const allParts = [
-      "engineOil",
-      "drainPlugWasher",
-      "tappetORing",
-      "sparkPlug",
-      "airCleanerElement",
-      "brakeShoePads",
-      "gaskets",
-      "battery",
-      "chainSprocketBelt",
-      "fuelHose",
-      "tiresTubesFlaps",
-      "bulbs",
-      "bearings",
-      "springs",
-      "rubberPartsOilSeal",
-      "plasticParts",
-      "brakeFluid",
-      "coolant",
-      "gearOil",
-      "oilFilter",
-      "rag",
-      "grease",
-    ];
-    return allParts.filter((partKey) => isPartSelected(partKey));
-  };
-
-  // Get all parts others items
-  const getPartsOthersItems = (): PartsOthersItem[] => {
-    if (
-      data.partsReplacement.partsOthers &&
-      data.partsReplacement.partsOthersItems
-    ) {
-      return data.partsReplacement.partsOthersItems;
-    }
-    return [];
-  };
-
-  // Get all selected jobs (including expanded others items)
-  const getAllSelectedJobs = () => {
-    const regularJobs = getSelectedRegularJobs();
-    const jobOthersItems = getJobOthersItems();
-    // Create a marker for each job others item
-    const jobOthersMarkers = jobOthersItems.map(
-      (_, index) => `job_others_${index}`,
-    );
-    return [...regularJobs, ...jobOthersMarkers];
-  };
-
-  // Get all selected parts (including expanded others items)
-  const getAllSelectedParts = () => {
-    const regularParts = getSelectedRegularParts();
-    const partsOthersItems = getPartsOthersItems();
-    // Create a marker for each parts others item
-    const partsOthersMarkers = partsOthersItems.map(
-      (_, index) => `parts_others_${index}`,
-    );
-    return [...regularParts, ...partsOthersMarkers];
-  };
-
-  // Get job others item by index
-  const getJobOthersItemByIndex = (index: number): JobOthersItem | null => {
-    const items = getJobOthersItems();
-    return items[index] || null;
-  };
-
-  // Get parts others item by index
-  const getPartsOthersItemByIndex = (index: number): PartsOthersItem | null => {
-    const items = getPartsOthersItems();
-    return items[index] || null;
-  };
-
-  // Get NG diagnosis items// Get NG diagnosis items
-  const getNGDiagnosisItems = () => {
-    // FIX: Use trimotorsPartsItems instead of MotorsDiagnosisItem
-    const diagnosisItems = motorsdiagnosisItems; // This should be the correct list of diagnosis items
-
-    return diagnosisItems.filter(
-      (item) => data.diagnosis?.[item.key as DiagnosisKeys]?.status === "ng",
-    );
-  };
-
-  // Check if any diagnosis is NG
-  const hasNGDiagnosis = () => {
-    return getNGDiagnosisItems().length > 0;
-  };
-
-  // Check if all diagnosis are OK (no NG and at least one diagnosis exists)
-  const allDiagnosisOK = () => {
-    if (!data.diagnosis) return false;
-    const diagnosisValues = Object.values(data.diagnosis);
-    if (diagnosisValues.length === 0) return false;
-    return diagnosisValues.every(
-      (item) => item.status === "ok" || item.status === "na",
-    );
+    return "";
   };
 
   return (
-    <div
-      className="p-1 font-sans bg-white text-black leading-tight border-2 border-black"
-      style={{
-        fontSize: "8pt",
-        maxWidth: "210mm",
-        minHeight: "258mm",
-        margin: "0",
-        lineHeight: "1.2",
-      }}
-    >
-      {/* Honda Header */}
-      <div className="flex flex-col justify-center items-center mb-1">
-        <div className="flex justify-between items-center w-full">
-          <div className="flex-1 font-bold">{data.transactionCode}</div>
-          <img
-            src="/smct-header.jpg"
-            alt="Company Logo"
-            className="h-10 w-auto"
-          />
-          <div className="flex-1 flex justify-end items-center">
-            <h3 className="text-right font-bold">
-              {data.branch.replace("(", "").replace(")", "").split(" ")[0]}-
-              {data.jobOrderNumber}
-            </h3>
+    <div className="w-full">
+      <div className="p-1 font-sans bg-white border border-black text-black leading-tight box-border relative w-full">
+        {/* Header */}
+        <div className="flex flex-col justify-center items-center mb-0.5 w-full">
+          <div className="flex justify-between items-center w-full">
+            <div className="flex-1 font-bold text-[9px]">
+              {data.transactionCode}
+            </div>
+            <img
+              src="/smct-header.jpg"
+              alt="Company Logo"
+              className="h-10 w-auto"
+            />
+            <div className="flex-1 flex justify-end items-center">
+              <h3 className="text-right font-bold">
+                {`${branchCode}-${data.jobOrderNumber || "N/A"}`}
+              </h3>
+            </div>
           </div>
+
+          <h2 className="font-bold border-t border-b border-black py-0.5 my-0.5 text-center w-full">
+            VEHICLE CHECKLIST
+          </h2>
         </div>
-        <h2
-          className="font-bold border-t border-b border-black py-1 my-1 text-center w-full"
-          style={{ fontSize: "8pt", lineHeight: "0.8" }}
+
+        {/* Customer & Vehicle Info Grid */}
+        <div
+          className="mb-1 grid grid-cols-2 gap-x-2 gap-y-0.5 w-full"
+          style={{ fontSize: "9pt", lineHeight: "1" }}
         >
-          VEHICLE CHECKLIST
-        </h2>
-      </div>
-
-      {/* Vehicle Information */}
-      <CustomerGridView data={data} />
-
-      {/* Motorcycle Unit & Engine Unit */}
-      {/* <div
-        className="mb-2 grid grid-cols-2 gap-2"
-        style={{ fontSize: "8pt", lineHeight: "0.8" }}
-      >
-        <div className="border border-black p-0.5">
-          <div className="font-bold mb-1">MOTORCYCLE UNIT:</div>
-          <div className="mb-1" style={{ fontSize: "6pt", lineHeight: "0.6" }}>
-            <span className="font-bold mr-2">LEGEND:</span>
-            <span className="mr-2">X-SCRATCH</span>
-            <span className="mr-2">●-DENT</span>
-            <span className="mr-2">■-CRACK</span>
-            <span>□-NOT AVAILABLE</span>
-          </div>
-          <div className="mb-1">
-            <div
-              className="flex items-center justify-center overflow-hidden"
-              style={{ height: "160px" }}
-            >
-              <img
-                src="/motorcycle-unit.png"
-                alt="Motorcycle Unit Diagram"
-                className="w-full h-full object-cover"
-              />
-            </div>
-          </div>
-        </div>
-        <div className="border border-black p-0.5">
-          <div className="font-bold mb-1">ENGINE UNIT:</div>
-          <div className="mb-1">
-            <div
-              className="flex items-center justify-center overflow-hidden"
-              style={{ height: "170px" }}
-            >
-              <img
-                src="/engine-unit.png"
-                alt="Engine Unit Diagram"
-                className="w-full h-full object-contain"
-              />
-            </div>
-          </div>
-          <div className="flex mt-1">
-            <span className="font-bold whitespace-nowrap mr-1">
-              Engine Condition:
-            </span>
-            <span className="border-b border-black flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-              {data.engineCondition}
+          <div className="flex">
+            <span className="font-bold w-28">Date:</span>
+            <span className="border-b border-black flex-1">
+              {data.date ? formatDate(new Date(data.date)) : "N/A"}
             </span>
           </div>
-        </div>
-      </div> */}
-
-      {/* <div className="flex mt-1 mb-2">
-        <span className="font-bold w-40">Contents inside U-Box:</span>
-        <span className="underline">{data.contentUbox}</span>
-      </div> */}
-
-      {/* Motorcycle Diagnosis Section - keep existing */}
-      <div className="mb-2 text-xs">
-        <h3 className="font-bold text-center border border-black py-0.5 bg-gray-100 text-[7pt]">
-          MOTORCYCLE'S DIAGNOSIS
-        </h3>
-
-        {allDiagnosisOK() && (
-          <div className="border border-black p-2 text-center">
-            <p className="font-semibold">All diagnosis are OK</p>
+          <div className="flex">
+            <span className="font-bold w-24">Engine/Frame No.:</span>
+            <span className="border-b border-black flex-1">
+              {data.engineFrameNo || "N/A"}
+            </span>
           </div>
-        )}
+          <div className="flex">
+            <span className="font-bold w-28">Branch Name:</span>
+            <span className="border-b border-black flex-1">{branchName}</span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-24">Mileage:</span>
+            <span className="border-b border-black flex-1">
+              {data.mileage || 0} km
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-28">Customer Name:</span>
+            <span className="border-b border-black flex-1">
+              {data.customerName || "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-24">Purchased Date:</span>
+            <span className="border-b border-black flex-1">
+              {data.purchaseDate
+                ? formatDate(new Date(data.purchaseDate))
+                : "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-28">Contact Number:</span>
+            <span className="border-b border-black flex-1">
+              {data.contact || "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-24">Estimated Repair Time:</span>
+            <span className="border-b border-black flex-1">
+              {data.estimatedRepairTime || "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-28">Model:</span>
+            <span className="border-b border-black flex-1">
+              {data.model || "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-24">Repair Start Time:</span>
+            <span className="border-b border-black flex-1">
+              {data.repairStart || "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-28">Address:</span>
+            <span className="border-b border-black flex-1">
+              {data.address || "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-24">Repair End Time:</span>
+            <span className="border-b border-black flex-1">
+              {data.repairEnd || "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-28">Category:</span>
+            <span className="border-b border-black flex-1">
+              {data.remarks || "N/A"}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-24">Mechanic Name:</span>
+            <span className="border-b border-black flex-1">
+              {mechanicNames}
+            </span>
+          </div>
+          <div className="flex">
+            <span className="font-bold w-28">Dealers Name:</span>
+            <span className="border-b border-black flex-1">
+              {data.dealersName || "N/A"}
+            </span>
+          </div>
+        </div>
 
-        {hasNGDiagnosis() && (
-          <table
-            className="w-full border-collapse border border-black my-0"
-            style={{ fontSize: "8pt", lineHeight: "0.8" }}
-          >
-            <thead>
-              <tr className="bg-gray-40">
-                <th className="border border-black p-0.5 text-left">
-                  Diagnosis Item
-                </th>
-                <th className="border border-black p-0.5 text-center">
-                  Status
-                </th>
-                <th className="border border-black p-0.5 text-left">Remarks</th>
-              </tr>
-            </thead>
-            <tbody>
-              {getNGDiagnosisItems().map((item) => (
-                <tr key={item.key}>
-                  <td className="border border-black p-0.5 w-1/3">
-                    {item.label}
+        {/* Motorcycle's Diagnosis */}
+        <div className="mb-1 text-xs w-full">
+          <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[7.5pt]">
+            MOTORCYCLE&apos;S DIAGNOSIS
+          </h3>
+
+          {normalizedDiagnosis.length > 0 ? (
+            <table
+              className="w-full border-collapse border-[0.1px] border-black my-0"
+              style={{ fontSize: "9pt", lineHeight: "1" }}
+            >
+              <thead>
+                <tr className="bg-gray-40">
+                  <th className="border-[0.1px] border-black p-0.5 text-left">
+                    Diagnosis Item
+                  </th>
+                  <th className="border-[0.1px] border-black p-0.5 text-center">
+                    Status
+                  </th>
+                  <th className="border-[0.1px] border-black p-0.5 text-left">
+                    Remarks
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {normalizedDiagnosis.map((item) => (
+                  <tr key={item.id}>
+                    <td className="border-[0.1px] border-black p-px w-1/3">
+                      {getDiagnosisLabel(item.title)}
+                    </td>
+                    <td className="border-[0.1px] border-black p-px text-center font-bold text-red-600 w-1/3">
+                      {item.status?.toUpperCase() || "N/A"}
+                    </td>
+                    <td className="border-[0.1px] border-black p-px w-1/3">
+                      {item.remarks || "N/A"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <div className="border-[0.1px] border-black p-1 text-center">
+              <p className="font-semibold">All diagnosis are OK</p>
+            </div>
+          )}
+        </div>
+
+        {/* Job Order (Side-by-side Job Request & Parts Used tables) */}
+        <div className="mb-0.5 text-xs w-full">
+          <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[6.5pt]">
+            JOB ORDER
+          </h3>
+          <div className="flex gap-1 w-full">
+            {/* Left Table: Specific Job(s) Request */}
+            <table
+              className="w-[42%] border-collapse border-[0.1px] border-black"
+              style={{ fontSize: "9pt", lineHeight: "1" }}
+            >
+              <thead>
+                <tr>
+                  <th className="border-[0.1px] border-black p-px text-left text-[6.5pt]">
+                    Specific Job(s) Request
+                  </th>
+                  <th className="border-[0.1px] border-black p-px text-center w-12 text-[6.5pt] whitespace-nowrap">
+                    Amount
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: maxItems }).map((_, i) => {
+                  const job = allJobs[i];
+                  if (job) {
+                    const jobLabel = job.category || "";
+                    const jobBrand =
+                      job.part_brand && job.part_brand.toLowerCase() !== "n/a"
+                        ? ` - ${job.part_brand}`
+                        : "";
+
+                    return (
+                      <tr key={`job_${i}`} className="break-inside-avoid">
+                        <td
+                          className="border-[0.1px] border-black align-top"
+                          style={{ padding: "1px 3px" }}
+                        >
+                          <span className="text-[7.5pt] leading-[1.2] block">
+                            ✓ {jobLabel}
+                            {jobBrand}
+                          </span>
+                        </td>
+                        <td
+                          className="border-[0.1px] border-black text-left align-top whitespace-nowrap"
+                          style={{ padding: "1px 3px" }}
+                        >
+                          <span className="text-[7.5pt]">
+                            {formatCurrency(job.amount)}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return (
+                    <tr key={`job_empty_${i}`} className="break-inside-avoid">
+                      <td
+                        className="border-[0.1px] border-black"
+                        style={{ padding: "1px 3px", height: "14px" }}
+                      />
+                      <td
+                        className="border-[0.1px] border-black"
+                        style={{ padding: "1px 3px", height: "14px" }}
+                      />
+                    </tr>
+                  );
+                })}
+
+                <tr key="job_totals">
+                  <td className="border-b border-black p-0.5 font-semibold text-[7.5pt]">
+                    Total Labor Cost:
                   </td>
-                  <td className="border border-black p-0.5 text-center font-bold text-red-600 w-1/3">
-                    NG
-                  </td>
-                  <td className="border border-black p-0.5 w-1/3">
-                    {data.diagnosis?.[item.key as DiagnosisKeys]?.remarks || ""}
+                  <td className="border-b border-black p-0.5 font-semibold text-[7.5pt] whitespace-nowrap">
+                    {phpCurrency(jobTotal)}
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+              </tbody>
+            </table>
 
-      {/* JOB ORDER - Fixed 17 rows (16 data rows + 1 totals row) */}
-      <div
-        className="mb-1 text-xs"
-        style={{ fontSize: "8pt", lineHeight: "0.8" }}
-      >
-        <h3 className="font-bold text-center border border-black py-1 bg-gray-100">
-          JOB ORDER
-        </h3>
-
-        <table className="w-full border-collapse border border-black">
-          <thead>
-            <tr className="bg-gray-40">
-              <th className="border border-black p-0.5 text-left">
-                Specific Job(s) Request
-              </th>
-              <th className="border border-black p-0.5 text-center w-16">
-                Amount
-              </th>
-              <th className="border border-black p-0.5 text-left">
-                Parts Used
-              </th>
-              <th className="border border-black p-0.5 text-center w-10">
-                Qty
-              </th>
-              <th className="border border-black p-0.5 text-left w-28">
-                Brand / Part No.
-              </th>
-              <th className="border border-black p-0.5 text-center w-16">
-                Amount
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {(() => {
-              const allSelectedJobs = getAllSelectedJobs();
-              const allSelectedParts = getAllSelectedParts();
-
-              // Fixed number of data rows (16 data rows + 1 totals row = 17 total rows)
-
-              const rows = [];
-
-              for (
-                let i = 0;
-                i < Math.max(allSelectedJobs.length, allSelectedParts.length);
-                i++
-              ) {
-                const job = allSelectedJobs[i];
-                const part = allSelectedParts[i];
-
-                // Job data
-                let jobLabel = "";
-                let jobAmount = "";
-                let jobCheckbox = "";
-
-                if (job) {
-                  // Check if this is a job others item
-                  if (
-                    typeof job === "string" &&
-                    job.startsWith("job_others_")
-                  ) {
-                    const othersIndex = parseInt(job.split("_")[2]);
-                    const othersItem = getJobOthersItemByIndex(othersIndex);
-                    if (othersItem) {
-                      jobLabel = `${othersItem.description}`;
-                      jobAmount = phpCurrency(othersItem.amount);
-                      jobCheckbox = "[✓] ";
-                    }
-                  } else if (typeof job === "string") {
-                    const jobKey = job;
-                    const jobLabelText = getJobItemLabel(jobKey);
-                    const amountKey =
-                      jobKey === "coupon" ? "selectedCoupon" : jobKey;
-                    const jobAmountValue = getJobAmount(amountKey);
-
-                    if (jobKey === "coupon") {
-                      // Display coupon with brand if available
-                      const couponName = getCouponName(
-                        data.jobRequest.selectedCoupon,
-                      );
-                      const couponBrand = data.jobRequest.couponBrand;
-                      if (couponBrand) {
-                        jobLabel = `Coupon - ${couponName} - ${couponBrand}`;
-                      } else {
-                        jobLabel = `Coupon - ${couponName}`;
-                      }
-                    } else {
-                      jobLabel = jobLabelText;
-                    }
-                    jobAmount = phpCurrency(jobAmountValue);
-
-                    jobCheckbox = "[✓] ";
+            {/* Right Table: Parts Used */}
+            <table
+              className="w-[58%] border-collapse border-[0.1px] border-black"
+              style={{
+                fontSize: "9pt",
+                lineHeight: "1",
+                tableLayout: "fixed",
+              }}
+            >
+              <colgroup>
+                <col style={{ width: "27%" }} />
+                <col style={{ width: "9%" }} />
+                <col style={{ width: "42%" }} />
+                <col style={{ width: "22%" }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th className="border-[0.1px] border-black p-px text-left text-[7.5pt]">
+                    Parts Used
+                  </th>
+                  <th className="border-[0.1px] border-black p-px text-center text-[7.5pt] whitespace-nowrap">
+                    Qty
+                  </th>
+                  <th className="border-[0.1px] border-black p-px text-left text-[7.5pt]">
+                    Brand / Part No.
+                  </th>
+                  <th className="border-[0.1px] border-black p-px text-center text-[7.5pt] whitespace-nowrap">
+                    Amount
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: maxItems }).map((_, i) => {
+                  const part = allParts[i];
+                  if (part) {
+                    const partDetail = formatPartDetail(part);
+                    return (
+                      <tr key={`part_${i}`} className="break-inside-avoid">
+                        <td
+                          className="border-[0.1px] border-black align-top"
+                          style={{ padding: "1px 3px" }}
+                        >
+                          <span className="text-[7.5pt] leading-[1.2] block">
+                            ✓ {part.category}
+                          </span>
+                        </td>
+                        <td
+                          className="border-[0.1px] border-black text-center align-top whitespace-nowrap"
+                          style={{ padding: "1px 3px" }}
+                        >
+                          <span className="text-[7.5pt]">
+                            {part.quantity || ""}
+                          </span>
+                        </td>
+                        <td
+                          className="border-[0.1px] border-black text-left align-top overflow-hidden"
+                          style={{ padding: "1px 3px" }}
+                        >
+                          <span className="text-[7.5pt] leading-[1.2] block">
+                            {partDetail || ""}
+                          </span>
+                        </td>
+                        <td
+                          className="border-[0.1px] border-black text-left align-top whitespace-nowrap"
+                          style={{ padding: "1px 3px" }}
+                        >
+                          <span className="text-[7.5pt]">
+                            {formatCurrency(part.amount)}
+                          </span>
+                        </td>
+                      </tr>
+                    );
                   }
-                }
+                  return (
+                    <tr key={`part_empty_${i}`} className="break-inside-avoid">
+                      <td
+                        className="border-[0.1px] border-black"
+                        style={{ padding: "1px 3px", height: "14px" }}
+                      />
+                      <td
+                        className="border-[0.1px] border-black"
+                        style={{ padding: "1px 3px", height: "14px" }}
+                      />
+                      <td
+                        className="border-[0.1px] border-black"
+                        style={{ padding: "1px 3px", height: "14px" }}
+                      />
+                      <td
+                        className="border-[0.1px] border-black"
+                        style={{ padding: "1px 3px", height: "14px" }}
+                      />
+                    </tr>
+                  );
+                })}
 
-                // Part data
-                let partLabel = "";
-                let partQty: string = "";
-                let partDetail = "";
-                let partAmount = "";
-                let partCheckbox = "";
-
-                if (part) {
-                  // Check if this is a parts others item
-                  if (
-                    typeof part === "string" &&
-                    part.startsWith("parts_others_")
-                  ) {
-                    const othersIndex = parseInt(part.split("_")[2]);
-                    const partsOthersItem =
-                      getPartsOthersItemByIndex(othersIndex);
-                    if (partsOthersItem) {
-                      partLabel = `${partsOthersItem.description}`;
-                      partQty =
-                        partsOthersItem.quantity > 0
-                          ? partsOthersItem.quantity.toString()
-                          : "";
-                      partDetail =
-                        partsOthersItem.brand && partsOthersItem.partNumber
-                          ? `${partsOthersItem.brand}-${partsOthersItem.partNumber}`
-                          : partsOthersItem.brand ||
-                            (partsOthersItem.partNumber
-                              ? `#${partsOthersItem.partNumber}`
-                              : "");
-                      partAmount = formatCurrency(Number(partsOthersItem.amount));
-                      partCheckbox = "[✓] ";
-                    }
-                  } else if (typeof part === "string") {
-                    const partKey = part;
-                    const partLabelText = getPartLabel(partKey);
-                    const partQtyValue = getPartsQuantity(partKey);
-                    const partAmountValue = getPartsAmount(partKey);
-                    const partDetailText = formatPartDetail(partKey);
-
-                    partLabel = partLabelText;
-                    partQty = partQtyValue > 0 ? partQtyValue.toString() : "";
-                    partDetail = partDetailText;
-                    partAmount = formatCurrency(partAmountValue);
-                    partCheckbox = "[✓] ";
-                  }
-                }
-
-                rows.push(
-                  <tr key={i}>
-                    <td
-                      className="border border-black p-0.5 h-3"
-                      style={{ padding: "2px 4px" }}
-                    >
-                      {job && (
-                        <span>
-                          {jobCheckbox}
-                          {jobLabel}
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      className="border border-black p-0.5 text-left h-3"
-                      style={{ padding: "2px 4px" }}
-                    >
-                      {jobAmount}
-                    </td>
-                    <td
-                      className="border border-black p-0.5 h-3"
-                      style={{ padding: "2px 4px" }}
-                    >
-                      {part && (
-                        <span>
-                          {partCheckbox}
-                          {partLabel}
-                        </span>
-                      )}
-                    </td>
-                    <td
-                      className="border border-black p-0.5 text-center h-3"
-                      style={{ padding: "2px 4px" }}
-                    >
-                      {partQty}
-                    </td>
-                    <td
-                      className="border border-black p-0.5 text-left text-[7pt] h-3"
-                      style={{ padding: "2px 4px" }}
-                    >
-                      {partDetail}
-                    </td>
-                    <td
-                      className="border border-black p-0.5 text-left h-3"
-                      style={{ padding: "2px 4px" }}
-                    >
-                      {partAmount}
-                    </td>
-                  </tr>,
-                );
-              }
-
-              // Add totals row (row 17)
-              rows.push(
-                <tr key="totals">
+                <tr key="part_totals">
                   <td
-                    className="border border-black p-0.5 font-semibold"
-                    style={{ padding: "2px 4px" }}
-                    colSpan={2}
+                    className="border-b border-black p-0.5 font-semibold text-[7.5pt]"
+                    colSpan={3}
                   >
-                    Total Labor Cost: {phpCurrency(jobTotal)}
+                    Total Parts Cost:
                   </td>
-                  <td
-                    className="border border-black p-0.5 font-semibold"
-                    style={{ padding: "2px 4px" }}
-                    colSpan={4}
-                  >
-                    Total Parts Cost: {phpCurrency(partsTotal)}
+                  <td className="border-b border-black p-0.5 font-semibold text-[7.5pt] whitespace-nowrap">
+                    {phpCurrency(partsTotal)}
                   </td>
-                </tr>,
-              );
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
-              return rows;
-            })()}
-          </tbody>
-        </table>
+          {/* Grand Total */}
+          <div className="flex justify-between items-center border-[0.1px] border-black border-t-0 py-0.5 w-full">
+            <div className="font-bold ml-1" style={{ fontSize: "10pt" }}>
+              Grand Total: {phpCurrency(grandTotal)}
+            </div>
+          </div>
 
-        {/* Grand Total */}
-        <div className="flex justify-between items-center border border-black border-t-0 py-1">
-          <div className="font-bold ml-1" style={{ fontSize: "10pt" }}>
-            Grand Total: {phpCurrency(grandTotal)}
+          {/* Next Service Schedule */}
+          <div className="py-1 w-full">
+            <span className="font-bold mr-2">
+              Your Next Service Schedule is:
+            </span>
+            <span className="underline inline-block">
+              {data.nextScheduleDate
+                ? formatDate(new Date(data.nextScheduleDate))
+                : "N/A"}
+            </span>
+            <span> or </span>
+            <span className="underline inline-block">
+              {data.nextScheduleKms || "N/A"}
+            </span>
+            <span> kms (whichever comes first)</span>
+          </div>
+
+          {/* General Remarks */}
+          <div className="flex mt-1 w-full">
+            <span className="font-bold mr-2">General Remarks:</span>
+            <span className="underline flex-1">
+              {data.generalRemarks || "N/A"}
+            </span>
           </div>
         </div>
+
+        {/* Signatures & Receipt Footer */}
+        <div
+          className="mt-0.5 grid grid-cols-3 gap-2 text-xs w-full"
+          style={{ fontSize: "9pt", lineHeight: "1" }}
+        >
+          <div className="text-center p-0.5">
+            <div className="mb-0.5 pb-0.5 h-4" />
+            <p className="text-left mb-2" style={{ fontSize: "9pt" }}>
+              Prepared by:
+            </p>
+            <p className="underline">{data.serviceAdvisor || "N/A"}</p>
+            <p className="text-gray-600" style={{ fontSize: "9pt" }}>
+              (Signature Over Printed Name)
+            </p>
+            <p style={{ fontSize: "9pt" }}>Salesrep/Service Advisor</p>
+          </div>
+          <div className="text-center p-0.5">
+            <div className="mb-0.5 pb-0.5 h-4" />
+            <p className="text-left mb-2" style={{ fontSize: "9pt" }}>
+              Checked by:
+            </p>
+            <p className="underline">{data.branchManager || "N/A"}</p>
+            <p className="text-gray-600" style={{ fontSize: "9pt" }}>
+              (Signature Over Printed Name)
+            </p>
+            <p style={{ fontSize: "9pt" }}>BM/BS</p>
+          </div>
+          <div className="text-center p-0.5">
+            <div className="mb-0.5 pb-0.5 h-4" />
+            <p className="text-left mb-2" style={{ fontSize: "9pt" }}>
+              Conformed by:
+            </p>
+            <p className="underline">{data.customerName || "N/A"}</p>
+            <p className="text-gray-600" style={{ fontSize: "9pt" }}>
+              (Signature Over Printed Name)
+            </p>
+            <p style={{ fontSize: "9pt" }}>Customer</p>
+          </div>
+        </div>
+
+        <div className="flex mt-2 w-full" style={{ fontSize: "8pt" }}>
+          <span className="font-bold mr-2">Receipt #:</span>
+          <span className="w-30 border-b border-black mt-1">
+            {data.receiptNumber || ""}
+          </span>
+        </div>
+        <div className="flex mt-1 w-full" style={{ fontSize: "8pt" }}>
+          <span className="font-bold mr-2">Cashier&apos;s Signature:</span>
+          <span className="w-30 border-b border-black mt-1" />
+        </div>
       </div>
-
-      <NextServiceScheduleView data={data} />
-
-      {/* Footer Note */}
-      <p className="mt-2 text-center" style={{ fontSize: "6pt" }}>
-        Printed on: {format(new Date(), "MMMM dd, yyyy hh:mm a")}
-      </p>
     </div>
   );
 };

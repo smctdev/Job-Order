@@ -617,47 +617,17 @@ const TrimotorsJobOrderForm = () => {
     };
   }, []);
 
-  useEffect(() => {
+useEffect(() => {
     if (!isPrint) return;
 
     window.onafterprint = () => {
-      // Read at print time: the print component has already reported it.
-      const totalPages = totalPagesRef.current;
-      const nextPage = printPage + 1;
-
-      if (nextPage < totalPages) {
-        // Stay in "print mode" (isPrint stays true) while the confirm
-        // dialog is up, so the background print target never
-        // unmounts/remounts mid-flow.
-        Swal.fire({
-          icon: "info",
-          title: "Print Rest Items",
-          text: `Are you sure you want to print the rest of the items? (Page ${nextPage + 1} of ${totalPages})`,
-          confirmButtonText: "Yes",
-          confirmButtonColor: "#3085d6",
-          showCancelButton: true,
-          cancelButtonText: "No",
-          allowOutsideClick: false,
-        }).then((result) => {
-          if (result.isConfirmed) {
-            setPrintPage(nextPage);
-          } else {
-            finishPrint();
-          }
-        });
-      } else {
-        finishPrint();
-      }
+      finishPrint();
     };
 
-    // First page: confirm the JO was saved. Next pages: just a processing note.
     Swal.fire({
       icon: "success",
-      title: printPage === 0 ? "Job Order Saved!" : "Please wait...",
-      text:
-        printPage === 0
-          ? `JO No. ${jobOrderNumber} was saved successfully. Opening print window...`
-          : "Processing data to print...",
+      title: "Job Order Saved!",
+      text: `JO No. ${jobOrderNumber} was saved successfully. Opening print window...`,
       allowOutsideClick: false,
       didOpen: () => {
         Swal.showLoading();
@@ -669,8 +639,8 @@ const TrimotorsJobOrderForm = () => {
       Swal.close();
       printTimer = setTimeout(() => {
         window.print();
-      }, 500);
-    }, 2500);
+      }, 300);
+    }, 1500);
 
     return () => {
       clearTimeout(closeTimer);
@@ -678,7 +648,7 @@ const TrimotorsJobOrderForm = () => {
       window.onafterprint = null;
       Swal.close();
     };
-  }, [isPrint, printPage]);
+  }, [isPrint]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -803,13 +773,10 @@ const TrimotorsJobOrderForm = () => {
   };
 
   // Runs after printing is done: clear the form and get the next JO number.
-  const finishPrint = () => {
-    setPrintPage(0);
+const finishPrint = () => {
     setIsPrint(false);
     setIsOpen(false);
     handleReset();
-    // Clear the used JO number/code so they can never be reused if the
-    // refetch below fails (e.g. no internet right after printing).
     setJobOrderNumber("");
     setTransactionCode("");
     fetchJobOrderNumber();
@@ -855,8 +822,8 @@ const TrimotorsJobOrderForm = () => {
     }
   };
 
-  const handlePrint = async () => {
-    if (isSaving) return; // prevent double click / double save
+const handlePrint = async () => {
+    if (isSaving) return;
 
     if (!jobOrderNumber || !transactionCode) {
       Swal.fire({
@@ -872,10 +839,9 @@ const TrimotorsJobOrderForm = () => {
     const saved = numberOk ? await saveJobOrder() : false;
     setIsSaving(false);
 
-    if (!saved) return; // BLOCK: do not print if the save failed
+    if (!saved) return;
 
     setIsOpen(false);
-    setPrintPage(0);
     setIsPrint(true);
   };
 
@@ -1147,13 +1113,7 @@ const TrimotorsJobOrderForm = () => {
     <>
       {/* Print View (hidden until printing) */}
       {isPrint ? (
-        <TrimotorsPrintJobOrder
-          data={TrimotorsjobOrderData}
-          printPage={printPage}
-          onTotalPages={(n) => {
-            totalPagesRef.current = n;
-          }}
-        />
+        <TrimotorsPrintJobOrder data={TrimotorsjobOrderData} />
       ) : (
         <>
           <div className="flex items-center p-5 bg-white">
@@ -1224,7 +1184,6 @@ const TrimotorsJobOrderForm = () => {
             <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-[80vw] mx-auto">
               <FormHeader category="motors" />
               <form onSubmit={handleSubmit}>
-                {/* Header */}
                 <div className="text-center mb-6 border-b border-gray-300 pb-4">
                   <img
                     src="/trimotors-logo.png"
@@ -1239,7 +1198,6 @@ const TrimotorsJobOrderForm = () => {
                   </h2>
                 </div>
 
-                {/* Customer Info - Wider 5-column layout */}
                 <p className="block text-lg font-bold text-gray-900 mb-1">
                   CUSTOMER DETAILS
                 </p>
@@ -1258,7 +1216,6 @@ const TrimotorsJobOrderForm = () => {
                   estimatedRepairTime={estimatedRepairTime}
                   repairStart={repairStart}
                   repairEnd={repairEnd}
-                  // fuelLevel={fuelLevel}
                   mechanic={mechanic}
                   setCustomerName={setCustomerName}
                   setAddress={setAddress}
@@ -1272,7 +1229,6 @@ const TrimotorsJobOrderForm = () => {
                   setEstimatedRepairTime={setEstimatedRepairTime}
                   setRepairStart={setRepairStart}
                   setRepairEnd={setRepairEnd}
-                  // setFuelLevel={setFuelLevel}
                   setMechanic={setMechanic}
                   mechanics={mechanics}
                   remarks={remarks}
@@ -1299,8 +1255,6 @@ const TrimotorsJobOrderForm = () => {
                   JOB ORDER
                 </p>
 
-                {/* Documents and Visual Check - Side by side
-                 */}
                 <TrimotorsJobDetailsGrid
                   jobRequest={jobRequest}
                   setJobRequest={setJobRequest}
@@ -1343,7 +1297,7 @@ const TrimotorsJobOrderForm = () => {
                   serviceAdvisorOptions={serviceAdvisorOptions}
                   branchManagerOptions={branchManagerOptions}
                 />
-                {/* Submit Button */}
+
                 <div className="flex items-center justify-end gap-4">
                   {(!jobOrderNumber || !transactionCode) && (
                     <div className="flex items-center gap-2 text-sm text-gray-500">
@@ -1399,14 +1353,15 @@ const TrimotorsJobOrderForm = () => {
               </form>
             </div>
           </div>
+
           <Modal isOpen={isOpen} className="w-3xl" ref={modalRef}>
             <ModalHeader onClose={handlePreviewPrint}>
               Previewing Job Order Data before print...
             </ModalHeader>
             <ModalBody>
-              <TrimotorsPreviewPrint
+              <TrimotorsPrintJobOrder
                 data={TrimotorsjobOrderData}
-                hasRestData={hasRestData}
+                isPreview={true}
               />
             </ModalBody>
             <ModalFooter>

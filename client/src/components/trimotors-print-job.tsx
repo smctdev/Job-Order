@@ -1,7 +1,9 @@
+// components/trimotors-print-job.tsx
 "use client";
 
-import { format } from "date-fns";
+import { useLayoutEffect, useRef, useState } from "react";
 import phpCurrency from "@/utils/phpCurrency";
+import formatDate from "@/utils/format-date";
 import {
   TrimotorsDiagnosisKeys,
   DiagnosisState,
@@ -17,10 +19,10 @@ import {
 import { trimotorsPartsItems } from "@/constants/trimotors-part-items";
 import { trimotorsJobItems } from "@/constants/trimotors-job-items";
 import { trimotorsdiagnosisItems } from "@/constants/trimotors-diagnosis";
-import NextServiceScheduleView from "./NextServiceScheduleView";
-import CustomerGridView from "./CustomerGridView";
-import { useEffect } from "react";
-import { buildTrimotorsPages } from "@/utils/job-order-pagination";
+import {
+  buildTrimotorsPages,
+  TrimotorsPage,
+} from "@/utils/job-order-pagination";
 
 interface TrimotorsPrintJobOrderProps {
   data: {
@@ -32,9 +34,9 @@ interface TrimotorsPrintJobOrderProps {
     model: string;
     engineFrameNo: string;
     purchaseDate: string;
+    estimatedRepairTime?: string;
     repairStart: string;
     repairEnd: string;
-    // fuelLevel: string;
     mileage: string;
     motorcycleUnit: string;
     remarks: string;
@@ -54,30 +56,28 @@ interface TrimotorsPrintJobOrderProps {
     generalRemarks: string;
     serviceAdvisor: string;
     branchManager: string;
-    mechanic: string;
+    mechanic: string | string[];
     jobOrderNumber: string;
     transactionCode: string;
-    assignedMechanics: string[];
+    assignedMechanics: any[];
     receiptNumber: string;
+    dealersName?: string;
+    status?: string;
+    reasonForCancellation?: string;
   };
-  hasRestData?: boolean;
-  printPage?: number;
-  // Reports the real number of print pages (diagnosis + jobs + parts)
-  // so the parent can drive the "Print Rest Items" prompt accurately.
-  onTotalPages?: (totalPages: number) => void;
+  /** Set true inside the Preview Modal so it renders a single scrollable sheet without print CSS */
+  isPreview?: boolean;
 }
 
 const TrimotorsPrintJobOrder = ({
   data,
-  hasRestData,
-  printPage,
-  onTotalPages,
+  isPreview = false,
 }: TrimotorsPrintJobOrderProps) => {
-  const WEBSITE_URL = `${window.location.origin}/search`;
-  const resolvedPage = printPage ?? (hasRestData ? 1 : 0);
-  const renderCheckbox = (checked: boolean) => (checked ? "[✓]" : "[  ]");
+  const isReprint = !isPreview;
+  const WEBSITE_URL =
+    typeof window !== "undefined" ? `${window.location.origin}/search` : "";
 
-  // Safely calculate totals with fallbacks
+  // Totals (preserving selectedCoupon handling)
   const jobTotal = (() => {
     let total = 0;
     Object.entries(data.jobAmounts || {}).forEach(([key, value]) => {
@@ -85,31 +85,27 @@ const TrimotorsPrintJobOrder = ({
         total += Number(value) || 0;
       }
     });
-    // Add coupon amount if present
-    if ((data.jobAmounts as any).selectedCoupon) {
-      total += Number((data.jobAmounts as any).selectedCoupon);
+    if ((data.jobAmounts as any)?.selectedCoupon) {
+      total += Number((data.jobAmounts as any).selectedCoupon) || 0;
     }
     return total;
   })();
 
   const partsTotal = Object.values(data.partsAmounts || {}).reduce(
-    (s: number = 0, v) => s + (Number(v) || 0),
+    (s: number, v) => s + (Number(v) || 0),
     0,
-  )!;
+  );
   const grandTotal = jobTotal + partsTotal;
 
-  // Helper function to safely get amount values
-  const getJobAmount = (key: string): number => {
-    return data.jobAmounts[key as keyof typeof data.jobAmounts] || 0;
-  };
+  const getJobAmount = (key: string): number =>
+    data.jobAmounts?.[key as keyof typeof data.jobAmounts] || 0;
 
-  const getPartsAmount = (key: string): number => {
-    return data.partsAmounts[key as keyof typeof data.partsAmounts] || 0;
-  };
+  const getPartsAmount = (key: string): number =>
+    data.partsAmounts?.[key as keyof typeof data.partsAmounts] || 0;
 
   const getPartsQuantity = (key: string): number => {
-    if (!data.partsQuantity) return 1; // Default to 1 if partsQuantity is undefined
-    return data.partsQuantity[key as keyof TrimotorsPartsQuantity] ||  1;
+    if (!data.partsQuantity) return 1;
+    return data.partsQuantity[key as keyof TrimotorsPartsQuantity] ?? 1;
   };
 
   const formatCurrency = (amount: number | undefined): string => {
@@ -117,641 +113,1474 @@ const TrimotorsPrintJobOrder = ({
     return phpCurrency(amount);
   };
 
-  const formatPartDetail = (partKey: string): string => {
-    const brand = data.partsBrand?.[partKey as keyof TrimotorsPartsBrand];
-    const partNo = data.partsNumber?.[partKey as keyof TrimotorsPartsNumber];
+  const getDiagnosisLabel = (key: string): string =>
+    trimotorsdiagnosisItems.find((it) => it.key === key)?.label || key;
 
-    if (brand && partNo) {
-      return `${brand}-${partNo}`;
-    } else if (brand) {
-      return brand;
-    } else if (partNo) {
-      return `#${partNo}`;
+  // Parse "(CODE) - Branch Name"
+  const branchCodeMatch = data.branch?.match(/\(([^)]+)\)/);
+  const branchCode =
+    branchCodeMatch?.[1] ||
+    data.branch?.replace("(", "").replace(")", "").split(" ")[0] ||
+    "";
+  const branchName = data.branch?.includes(" - ")
+    ? data.branch.split(" - ").slice(1).join(" - ")
+    : data.branch || "N/A";
+
+  const mechanicNames =
+    data.assignedMechanics
+      ?.map((m: any) => (typeof m === "string" ? m : m.name))
+      .join(", ") || "";
+
+  // Normalize NG Diagnosis items
+  const diagnosisItems = trimotorsdiagnosisItems
+    .filter(
+      (item) =>
+        data.diagnosis?.[item.key as TrimotorsDiagnosisKeys]?.status === "ng",
+    )
+    .map((item, idx) => ({
+      id: idx,
+      title: item.key,
+      status: "ng",
+      remarks:
+        data.diagnosis?.[item.key as TrimotorsDiagnosisKeys]?.remarks || "",
+    }));
+
+  // Normalize Jobs (Coupon + Regular + Others)
+  const allJobs: Array<{
+    category: string;
+    part_brand: string;
+    amount: number;
+  }> = [];
+
+  if (
+    (data.jobRequest as any)?.coupon &&
+    (data.jobRequest as any)?.selectedCoupon
+  ) {
+    const selectedCoupon = (data.jobRequest as any).selectedCoupon;
+    const couponBrand = (data.jobRequest as any).couponBrand;
+    allJobs.push({
+      category: `Coupon - ${selectedCoupon}`,
+      part_brand: couponBrand || "n/a",
+      amount: Number((data.jobAmounts as any)?.selectedCoupon) || 0,
+    });
+  }
+
+  trimotorsJobItems.forEach((item) => {
+    if (item.key === "selectedCoupon" || item.key === "others") return;
+    if (data.jobRequest?.[item.key as keyof TrimotorsJobRequestType]) {
+      allJobs.push({
+        category: item.label,
+        part_brand: "n/a",
+        amount: getJobAmount(item.key),
+      });
+    }
+  });
+
+  const jobOthersItems = (data.jobRequest as any)?.othersItems;
+  if (
+    (data.jobRequest as any)?.others &&
+    Array.isArray(jobOthersItems) &&
+    jobOthersItems.length > 0
+  ) {
+    jobOthersItems.forEach((item: any, index: number) => {
+      allJobs.push({
+        category: item.description || `Custom Job ${index + 1}`,
+        part_brand: "n/a",
+        amount: Number(item.amount) || 0,
+      });
+    });
+  }
+
+  // Normalize Parts (Regular + Others)
+  const allParts: Array<{
+    category: string;
+    quantity: number;
+    part_brand: string;
+    part_number: string;
+    amount: number;
+  }> = [];
+
+  trimotorsPartsItems.forEach((item) => {
+    if (item.key === "partsOthers") return;
+    const qty = getPartsQuantity(item.key);
+    if (
+      data.partsReplacement?.[item.key as keyof TrimotorsPartsReplacement] &&
+      qty > 0
+    ) {
+      allParts.push({
+        category: item.label,
+        quantity: qty,
+        part_brand:
+          data.partsBrand?.[item.key as keyof TrimotorsPartsBrand] || "",
+        part_number:
+          data.partsNumber?.[item.key as keyof TrimotorsPartsNumber] || "",
+        amount: getPartsAmount(item.key),
+      });
+    }
+  });
+
+  const partsOthersItems = (data.partsReplacement as any)?.partsOthersItems;
+  if (
+    (data.partsReplacement as any)?.partsOthers &&
+    Array.isArray(partsOthersItems) &&
+    partsOthersItems.length > 0
+  ) {
+    partsOthersItems.forEach(
+      (item: TrimotorsPartsOthersItem, index: number) => {
+        allParts.push({
+          category: item.description || `Custom Part ${index + 1}`,
+          quantity: item.quantity || 1,
+          part_brand: item.brand || "",
+          part_number: item.partNumber || "",
+          amount: Number(item.amount) || 0,
+        });
+      },
+    );
+  }
+
+  const formatPartDetail = (part: {
+    part_brand?: string;
+    part_number?: string;
+  }): string => {
+    if (part?.part_brand && part?.part_number) {
+      return `${part.part_brand}-${part.part_number}`;
+    } else if (part?.part_brand) {
+      return part.part_brand;
+    } else if (part?.part_number) {
+      return `#${part.part_number}`;
     }
     return "";
   };
 
-  // Check if part is selected and has quantity
-  const isPartSelected = (partKey: string): boolean => {
-    return !!(
-      data.partsReplacement?.[partKey as keyof TrimotorsPartsReplacement] &&
-      getPartsQuantity(partKey) > 0
-    );
-  };
-
-  // Get job item label from trimotorsJobItems
-  const getJobItemLabel = (key: string): string => {
-    const jobItem = trimotorsJobItems.find((item) => item.key === key);
-    return jobItem ? jobItem.label : key;
-  };
-
-  // Get part label
-  const getPartLabel = (key: string): string => {
-    const partItem = trimotorsPartsItems.find((item) => item.key === key);
-    return partItem ? partItem.label : key.replace(/([A-Z])/g, " $1").trim();
-  };
-
-  // Check if a job is selected (including others items)
-  const isJobSelected = (jobKey: string): boolean => {
-    if (jobKey === "others") {
-      const othersItems = (data.jobRequest as any).othersItems;
-      return !!(othersItems && othersItems.length > 0);
-    }
-    return !!data.jobRequest[jobKey as keyof TrimotorsJobRequestType];
-  };
-
-  const getCouponData = () => {
-    if (
-      (data.jobRequest as any).coupon &&
-      (data.jobRequest as any).selectedCoupon
-    ) {
-      return {
-        selectedCoupon: (data.jobRequest as any).selectedCoupon,
-        couponBrand: (data.jobRequest as any).couponBrand,
-        amount: (data.jobAmounts as any).selectedCoupon || 0,
-      };
-    }
-    return null;
-  };
-
-  // Get all selected jobs including multiple others items
-  const getSelectedJobs = () => {
-    const selectedJobs: Array<{
-      key: string;
-      label: string;
-      amount: number;
-      isOthers?: boolean;
-      isCoupon?: boolean;
-      description?: string;
-    }> = [];
-
-    // Add coupon as a job item if selected
-    const couponData = getCouponData();
-    if (couponData) {
-      selectedJobs.push({
-        key: "coupon",
-        label: `${couponData.selectedCoupon}${couponData.couponBrand ? ` - ${couponData.couponBrand}` : ""}`,
-        amount: couponData.amount,
-        isCoupon: true,
-      });
-    }
-
-    // Add regular selected jobs
-    trimotorsJobItems.forEach((item) => {
-      if (item.key === "selectedCoupon") {
-        return;
-      } else if (item.key !== "others" && isJobSelected(item.key)) {
-        selectedJobs.push({
-          key: item.key,
-          label: item.label,
-          amount: getJobAmount(item.key),
-          isOthers: false,
-        });
-      }
-    });
-
-    // Add others items if they exist
-    const othersItems = (data.jobRequest as any).othersItems;
-    if (othersItems && othersItems.length > 0) {
-      othersItems.forEach((item: any, index: number) => {
-        selectedJobs.push({
-          key: `others_${item.id || index}`,
-          label: item.description || `Custom Job ${index + 1}`,
-          amount: item.amount || 0,
-          isOthers: true,
-          description: item.description,
-        });
-      });
-    }
-
-    return selectedJobs;
-  };
-
-  // Get all selected parts including multiple others items
-  const getSelectedParts = () => {
-    const selectedParts: Array<{
-      key: string;
-      label: string;
-      quantity: number;
-      detail: string;
-      amount: number;
-      isOthers?: boolean;
-      description?: string;
-      brand?: string;
-      partNumber?: string;
-    }> = [];
-
-    // Add regular selected parts
-    trimotorsPartsItems.forEach((item) => {
-      if (item.key !== "partsOthers" && isPartSelected(item.key)) {
-        selectedParts.push({
-          key: item.key,
-          label: item.label,
-          quantity: getPartsQuantity(item.key),
-          detail: formatPartDetail(item.key),
-          amount: getPartsAmount(item.key),
-          isOthers: false,
-        });
-      }
-    });
-
-    // Add parts others items if they exist
-    const partsOthersItems = (data.partsReplacement as any).partsOthersItems;
-    if (partsOthersItems && partsOthersItems.length > 0) {
-      partsOthersItems.forEach(
-        (item: TrimotorsPartsOthersItem, index: number) => {
-          const brandInfo = item.brand ? item.brand : "";
-          const partNoInfo = item.partNumber ? `-${item.partNumber}` : "";
-          const detailText =
-            brandInfo || partNoInfo ? `${brandInfo}${partNoInfo}` : "";
-
-          selectedParts.push({
-            key: `partsOthers_${item.id || index}`,
-            label: item.description || `Custom Part ${index + 1}`,
-            quantity: item.quantity || 1,
-            detail: detailText,
-            amount: item.amount || 0,
-            isOthers: true,
-            description: item.description,
-            brand: item.brand,
-            partNumber: item.partNumber,
-          });
-        },
-      );
-    }
-
-    return selectedParts;
-  };
-
-  const getNGDiagnosisItems = () => {
-    // FIX: Use trimotorsPartsItems instead of MotorsDiagnosisItem
-    const diagnosisItems = trimotorsdiagnosisItems; // This should be the correct list of diagnosis items
-
-    return diagnosisItems.filter(
-      (item) =>
-        data.diagnosis?.[item.key as TrimotorsDiagnosisKeys]?.status === "ng",
-    );
-  };
-
-  // Check if any diagnosis is NG
-  const hasNGDiagnosis = () => {
-    return getNGDiagnosisItems().length > 0;
-  };
-
-  // Check if all diagnosis are OK (no NG and at least one diagnosis exists)
-  const allDiagnosisOK = () => {
-    if (!data.diagnosis) return false;
-    const diagnosisValues = Object.values(data.diagnosis);
-    if (diagnosisValues.length === 0) return false;
-    return diagnosisValues.every(
-      (item) => item.status === "ok" || item.status === "na",
-    );
-  };
-
-  // Helper function for diagnosis cells
-  const renderStatusCell = (dataKey: string, statusType: string) => {
-    const item = data.diagnosis?.[dataKey as keyof typeof data.diagnosis];
-    return item?.status === statusType ? "✓" : "";
-  };
-
-  // Diagnosis (NG items), jobs and parts are paginated TOGETHER so many NG
-  // diagnosis items can never push the job/parts rows off the printed sheet.
-  const ngItems = getNGDiagnosisItems();
-  const allJobs = getSelectedJobs();
-  const allParts = getSelectedParts();
-
-  const pages = buildTrimotorsPages(
-    ngItems.length,
+  // Dynamic DOM height measurement for multi-page breaks
+  const fallbackPages = buildTrimotorsPages(
+    diagnosisItems.length,
     allJobs.length,
     allParts.length,
   );
+  const [measuredPages, setMeasuredPages] = useState<TrimotorsPage[] | null>(
+    null,
+  );
+  const measureRef = useRef<HTMLDivElement>(null);
+
+  const totalNgPairs = Math.ceil(diagnosisItems.length / 2);
+  const totalJobRows = Math.max(allJobs.length, allParts.length);
+
+  useLayoutEffect(() => {
+    if (!isReprint || !measureRef.current) {
+      setMeasuredPages(null);
+      return;
+    }
+
+    const root = measureRef.current;
+    const MAX_PAGE_HEIGHT = 766;
+
+    const firstHeaderH =
+      root.querySelector<HTMLElement>("[data-measure='first-header']")
+        ?.offsetHeight ?? 185;
+    const contHeaderH =
+      root.querySelector<HTMLElement>("[data-measure='cont-header']")
+        ?.offsetHeight ?? 44;
+    const okBannerH =
+      root.querySelector<HTMLElement>("[data-measure='diag-ok']")
+        ?.offsetHeight ?? 36;
+    const diagHeadH =
+      root.querySelector<HTMLElement>("[data-measure='diag-head']")
+        ?.offsetHeight ?? 20;
+    const jobHeadH =
+      root.querySelector<HTMLElement>("[data-measure='job-head']")
+        ?.offsetHeight ?? 34;
+    const footerH =
+      root.querySelector<HTMLElement>("[data-measure='footer']")
+        ?.offsetHeight ?? 155;
+
+    const diagRowHeights = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-measure='diag-row']"),
+    ).map((el) => el.offsetHeight || 16);
+
+    const jobRowHeights = Array.from(
+      root.querySelectorAll<HTMLElement>("[data-measure='job-row']"),
+    ).map((el) => el.offsetHeight || 16);
+
+    if (totalNgPairs === 0 && totalJobRows === 0) {
+      setMeasuredPages([{ ngStart: 0, ngEnd: 0, jobStart: 0, jobEnd: 0 }]);
+      return;
+    }
+
+    const computed: TrimotorsPage[] = [];
+    let ngCursor = 0;
+    let jobCursor = 0;
+
+    while (ngCursor < totalNgPairs || jobCursor < totalJobRows) {
+      const isFirst = computed.length === 0;
+      let remaining = MAX_PAGE_HEIGHT - (isFirst ? firstHeaderH : contHeaderH);
+
+      if (isFirst && totalNgPairs === 0) {
+        remaining -= okBannerH;
+      }
+
+      const ngStart = ngCursor;
+      let ngEnd = ngCursor;
+
+      if (ngCursor < totalNgPairs) {
+        remaining -= diagHeadH;
+        while (ngEnd < totalNgPairs) {
+          const h = diagRowHeights[ngEnd] ?? 16;
+          if (remaining < h && ngEnd > ngStart) break;
+          remaining -= h;
+          ngEnd++;
+        }
+        ngCursor = ngEnd;
+      }
+
+      const jobStart = jobCursor;
+      let jobEnd = jobCursor;
+
+      if (ngCursor === totalNgPairs && jobCursor < totalJobRows) {
+        if (remaining >= jobHeadH + (jobRowHeights[jobCursor] ?? 16)) {
+          remaining -= jobHeadH;
+          while (jobEnd < totalJobRows) {
+            const h = jobRowHeights[jobEnd] ?? 16;
+            if (remaining < h) break;
+            remaining -= h;
+            jobEnd++;
+          }
+          jobCursor = jobEnd;
+        }
+      }
+
+      const allItemsPlaced =
+        ngCursor === totalNgPairs && jobCursor === totalJobRows;
+
+      if (allItemsPlaced && remaining < footerH) {
+        if (jobEnd > jobStart + 1) {
+          jobEnd -= 1;
+          jobCursor = jobEnd;
+        } else if (ngEnd > ngStart + 1 && jobStart === jobEnd) {
+          ngEnd -= 1;
+          ngCursor = ngEnd;
+        }
+        computed.push({ ngStart, ngEnd, jobStart, jobEnd });
+        computed.push({
+          ngStart: ngCursor,
+          ngEnd: totalNgPairs,
+          jobStart: jobCursor,
+          jobEnd: totalJobRows,
+        });
+        break;
+      }
+
+      computed.push({ ngStart, ngEnd, jobStart, jobEnd });
+    }
+
+    setMeasuredPages(computed);
+  }, [isReprint, data, totalNgPairs, totalJobRows]);
+
+  const pages = isReprint && measuredPages ? measuredPages : fallbackPages;
   const totalPages = pages.length;
-  const page = pages[Math.min(resolvedPage, totalPages - 1)];
-
-  // Footer content (Grand Total, next service schedule, "Printed on")
-  // only makes sense once, so only show it on the LAST printed page.
-  const isLastPage = resolvedPage >= totalPages - 1;
-  // Header, vehicle info and checklist title only on the FIRST page.
-  const isFirstPage = resolvedPage === 0;
   const hasNoItems = allJobs.length + allParts.length === 0;
-  // Show the JOB ORDER table only on pages that have rows (or on the last
-  // page when nothing is selected, to show the empty state + grand total).
-  const showJobTable =
-    page.jobEnd > page.jobStart || (isLastPage && hasNoItems);
 
-  useEffect(() => {
-    onTotalPages?.(totalPages);
-  }, [totalPages]);
+  const sheetsToRender = isReprint
+    ? pages.map((page, pageIndex) => ({
+        page,
+        pageIndex,
+        isFirstPage: pageIndex === 0,
+        isLastPage: pageIndex === totalPages - 1,
+      }))
+    : [
+        {
+          page: {
+            ngStart: 0,
+            ngEnd: Math.ceil(diagnosisItems.length / 2),
+            jobStart: 0,
+            jobEnd: Math.max(allJobs.length, allParts.length),
+          },
+          pageIndex: 0,
+          isFirstPage: true,
+          isLastPage: true,
+        },
+      ];
 
   return (
-    <div className="print-page">
-      {/* Print sizing: content is 5in x 7.7in, rotated 90deg ONLY WHEN PRINTING
-          so it prints upright on a normal Letter-size (8.5in x 11in) portrait
-          short bond sheet -- no custom/landscape paper size needed on the
-          printer. On screen, it displays normally (not rotated). After
-          printing, the sheet is cut crosswise in half (5.5in each half),
-          so content height must stay under ~5.3in (5.5in - 0.2in margin). */}
-      <style>{`
-        @page {
-          size: Letter portrait;
-          margin: 0;
-        }
-
-        @media print {
-          html,
-          body {
-            width: 8.5in;
-            height: 11in;
+    <>
+      {isReprint && (
+        <style>{`
+          @page {
+            size: Letter portrait;
             margin: 0;
-            padding: 0;
-            overflow: hidden;
           }
 
-          .print-page {
-            position: relative;
-            width: 8.5in;
-            height: 11in;
-            overflow: hidden;
+          @media print {
+            * {
+              box-sizing: border-box !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+
+            [aria-hidden="true"] {
+              display: none !important;
+            }
+
+            body *:not(:has(.print-sheets-container)):not(.print-sheets-container):not(.print-sheets-container *) {
+              display: none !important;
+            }
+
+            html,
+            body,
+            body *:has(.print-sheets-container) {
+              position: static !important;
+              display: block !important;
+              width: 8.5in !important;
+              max-width: 8.5in !important;
+              min-width: 8.5in !important;
+              height: auto !important;
+              max-height: none !important;
+              min-height: 0 !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              border: none !important;
+              transform: none !important;
+              overflow: visible !important;
+              background: #fff !important;
+            }
+
+            .print-sheets-container {
+              display: block !important;
+              width: 8.5in !important;
+              margin: 0 !important;
+              padding: 0 !important;
+            }
+
+            .print-sheet {
+              position: relative !important;
+              display: flex !important;
+              flex-direction: column !important;
+              width: 8.5in !important;
+              height: 11in !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              overflow: hidden !important;
+              break-after: page;
+              page-break-after: always;
+            }
+
+            .print-sheet:last-child {
+              break-after: auto;
+              page-break-after: auto;
+            }
+
+            .jo-rotate-wrapper {
+              position: relative !important;
+              display: flex !important;
+              align-items: center !important;
+              justify-content: center !important;
+              width: 8.5in !important;
+              height: 5.5in !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              overflow: hidden !important;
+              break-inside: avoid;
+              page-break-inside: avoid;
+            }
+
+            .jo-rotate-wrapper:first-child {
+              border-bottom: 1px dashed #000 !important;
+            }
+
+            .jo-rotate-content {
+              position: relative !important;
+              top: auto !important;
+              left: auto !important;
+              flex-shrink: 0 !important;
+              width: 5.1in !important;
+              min-width: 5.1in !important;
+              max-width: 5.1in !important;
+              height: 8.1in !important;
+              min-height: 8.1in !important;
+              max-height: 8.1in !important;
+              margin: 0 !important;
+              transform: rotate(90deg) !important;
+              transform-origin: center center !important;
+            }
           }
 
-          .jo-rotate-wrapper {
-            position: absolute;
-            width: 7.9in;
-            height: 5.3in;
-            page-break-inside: avoid;
+          .break-words {
+            word-wrap: break-word;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            white-space: normal;
+          }
+
+          .whitespace-nowrap {
+            white-space: nowrap;
+          }
+
+          .break-inside-avoid {
             break-inside: avoid;
+            page-break-inside: avoid;
           }
+        `}</style>
+      )}
 
-          .jo-rotate-wrapper:nth-child(1) {
-            top: .2in;
-            left: 0;
-          }
-
-          .jo-rotate-wrapper:nth-child(2) {
-            top: 5.55in;
-            left: 0;
-          }
-
-          .jo-rotate-content {
-            position: absolute;
-            top: 0;
-            left: 7.9in;
-            transform: rotate(90deg);
-            transform-origin: top left;
-          }
-        }
-      `}</style>
-      {Array.from({ length: 2 }).map((_, index) => (
+      {/* Hidden DOM Measurer for accurate multi-page breaks */}
+      {isReprint && (
         <div
-          className={`jo-rotate-wrapper mt-3 ml-3 ${index === 1 ? "border-b border-black border-dashed" : ""}`}
-          key={index}
+          ref={measureRef}
+          aria-hidden="true"
+          className="p-1 font-sans bg-white text-black leading-tight box-border pointer-events-none"
+          style={{
+            position: "fixed",
+            left: "-9999px",
+            top: 0,
+            width: "5.1in",
+            fontSize: "7.5pt",
+            lineHeight: "1.15",
+            visibility: "hidden",
+          }}
         >
-          <div
-            className="jo-rotate-content p-1 font-sans bg-white text-black leading-tight border-2 border-black box-border"
-            style={{
-              fontSize: "7.5pt",
-              width: "5.1in",
-              height: "7.45in",
-              maxWidth: "5.3in",
-              minHeight: "7.45in",
-              lineHeight: "1.15",
-              overflow: "hidden",
-            }}
-          >
-            {/* Honda Header */}
-            <div className="flex flex-col justify-center items-center mb-1">
+          <div data-measure="first-header">
+            <div className="flex flex-col justify-center items-center mb-0.5 w-full">
               <div className="flex justify-between items-center w-full">
-                <div className="flex-1 font-bold">{data.transactionCode}</div>
-                <img
-                  src="/smct-header.jpg"
-                  alt="Company Logo"
-                  className="h-10 w-auto"
-                />
+                <div className="flex-1 font-bold text-[9px]">
+                  {data.transactionCode}
+                </div>
+                <div className="h-10 w-24" />
                 <div className="flex-1 flex justify-end items-center">
                   <h3 className="text-right font-bold">
-                    {
-                      data.branch
-                        .replace("(", "")
-                        .replace(")", "")
-                        .split(" ")[0]
-                    }
-                    -{data.jobOrderNumber}
+                    {`${branchCode}-${data.jobOrderNumber || "N/A"}`}
                   </h3>
                 </div>
               </div>
-              {isFirstPage && (
-                <h2
-                  className="font-bold border-t border-b border-black py-1 my-1 text-center w-full"
-                  style={{ fontSize: "8pt", lineHeight: "0.8" }}
-                >
-                  VEHICLE CHECKLIST
-                </h2>
-              )}
+              <h2
+                className="font-bold border-t border-b border-black py-0.5 my-0.5 text-center w-full"
+                style={{ fontSize: "8pt", lineHeight: "1" }}
+              >
+                VEHICLE CHECKLIST
+              </h2>
             </div>
-
-            {/* Vehicle Information - first page only */}
-            {isFirstPage && <CustomerGridView data={data} />}
-
-            {/* DIAGNOSIS - all OK message (first page only) */}
-            {isFirstPage && allDiagnosisOK() && (
-              <div className="mb-2 text-xs">
-                <h3 className="font-bold text-center border border-black py-0.5 bg-gray-100 text-[7pt]">
-                  TRIMOTORS' DIAGNOSIS
-                </h3>
-                <div className="border border-black p-1 text-center">
-                  <p className="font-semibold">All diagnosis are OK</p>
-                </div>
-              </div>
-            )}
-
-            {/* DIAGNOSIS - NG items, 2 per row, continues on next pages */}
-            {page.ngEnd > page.ngStart &&
-              (() => {
-                const slice = ngItems.slice(page.ngStart * 2, page.ngEnd * 2);
-                const pairs: (typeof slice)[] = [];
-                for (let i = 0; i < slice.length; i += 2) {
-                  pairs.push(slice.slice(i, i + 2));
-                }
-
-                const renderCells = (item?: (typeof slice)[number]) => {
-                  const remarks = item
-                    ? data.diagnosis?.[item.key as TrimotorsDiagnosisKeys]
-                        ?.remarks
-                    : "";
-                  return (
-                    <>
-                      <td className="border border-black p-0.5 w-[19%]">
-                        {item?.label}
-                      </td>
-                      <td className="border border-black p-0.5 w-[31%]">
-                        {item && (
-                          <>
-                            <b className="text-red-600 text-center">NG</b>
-                            {remarks ? ` - ${remarks}` : ""}
-                          </>
-                        )}
-                      </td>
-                    </>
-                  );
-                };
-
-                return (
-                  <div className="mb-1 text-xs">
-                    <h3 className="font-bold text-center border border-black py-0.5 bg-gray-100 text-[7pt]">
-                      TRIMOTORS' DIAGNOSIS{isFirstPage ? "" : " (continued)"}
-                    </h3>
-                    <table
-                      className="w-full border-collapse border border-black my-0"
-                      style={{ fontSize: "7pt", lineHeight: "0.9" }}
-                    >
-                      <tbody>
-                        {pairs.map((pair, idx) => (
-                          <tr key={idx}>
-                            {renderCells(pair[0])}
-                            {renderCells(pair[1])}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                );
-              })()}
-
-            {/* JOB ORDER - Dynamic rows based on selected items (including multiple others) */}
-            {showJobTable && (
             <div
-              className="mb-1 text-xs"
-              style={{ fontSize: "7.5pt", lineHeight: "0.8" }}
+              className="mb-1 grid grid-cols-2 gap-x-2 gap-y-0.5 w-full"
+              style={{ fontSize: "7.5pt", lineHeight: "1" }}
             >
-              <h3 className="font-bold text-center border border-black py-1 bg-gray-100">
-                JOB ORDER
-              </h3>
-
-              <table className="w-full border-collapse border border-black">
-                <thead>
-                  <tr className="bg-gray-40">
-                    <th className="border border-black p-0.5 text-left">
-                      Specific Job(s) Request
-                    </th>
-                    <th className="border border-black p-0.5 text-center w-16">
-                      Amount
-                    </th>
-                    <th className="border border-black p-0.5 text-left">
-                      Parts Used
-                    </th>
-                    <th className="border border-black p-0.5 text-center w-10">
-                      Qty
-                    </th>
-                    <th className="border border-black p-0.5 text-left w-28">
-                      Brand / Part No.
-                    </th>
-                    <th className="border border-black p-0.5 text-center w-16">
-                      Amount
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(() => {
-                    const selectedJobs = allJobs.slice(
-                      page.jobStart,
-                      page.jobEnd,
-                    );
-                    const selectedParts = allParts.slice(
-                      page.jobStart,
-                      page.jobEnd,
-                    );
-
-                    // Get the maximum number of rows needed
-                    const totalRows = Math.max(
-                      selectedJobs.length,
-                      selectedParts.length,
-                    );
-
-                    const rows = [];
-
-                    // If nothing is selected, show empty state
-                    if (totalRows === 0) {
-                      rows.push(
-                        <tr key="empty">
-                          <td
-                            className="border border-black p-0.5 text-center text-gray-500"
-                            style={{ padding: "2px 4px" }}
-                            colSpan={6}
-                          >
-                            No job requests or parts selected
-                          </td>
-                        </tr>,
-                      );
-                    } else {
-                      // Loop through based on the maximum length
-                      for (let i = 0; i < totalRows; i++) {
-                        const job = selectedJobs[i];
-                        const part = selectedParts[i];
-
-                        // Job data
-                        let jobLabel = "";
-                        let jobAmount = "";
-                        let jobCheckbox = "";
-
-                        if (job) {
-                          if (job.isCoupon) {
-                            jobLabel = `${job.label}`;
-                          } else if (job.isOthers) {
-                            jobLabel = `${job.label}`;
-                          } else {
-                            jobLabel = job.label;
-                          }
-                          jobAmount = phpCurrency(job.amount);
-                          jobCheckbox = "[✓] ";
-                        }
-
-                        // Part data
-                        let partLabel = "";
-                        let partQty: string = "";
-                        let partDetail = "";
-                        let partAmount = "";
-                        let partCheckbox = "";
-
-                        if (part) {
-                          if (part.isOthers) {
-                            partLabel = `${part.label}`;
-                          } else {
-                            partLabel = part.label;
-                          }
-                          partQty =
-                            part.quantity > 0 ? part.quantity.toString() : "";
-                          partDetail = part.detail;
-                          partAmount = formatCurrency(part.amount);
-                          partCheckbox = "[✓] ";
-                        }
-
-                        rows.push(
-                          <tr key={i}>
-                            <td
-                              className="border border-black p-0.5 h-3"
-                              style={{ padding: "2px 4px" }}
-                            >
-                              {job && (
-                                <span>
-                                  {jobCheckbox}
-                                  {jobLabel}
-                                </span>
-                              )}
-                            </td>
-                            <td
-                              className="border border-black p-0.5 text-left h-3"
-                              style={{ padding: "2px 4px" }}
-                            >
-                              {jobAmount}
-                            </td>
-                            <td
-                              className="border border-black p-0.5 h-3"
-                              style={{ padding: "2px 4px" }}
-                            >
-                              {part && (
-                                <span>
-                                  {partCheckbox}
-                                  {partLabel}
-                                </span>
-                              )}
-                            </td>
-                            <td
-                              className="border border-black p-0.5 text-center h-3"
-                              style={{ padding: "2px 4px" }}
-                            >
-                              {partQty}
-                            </td>
-                            <td
-                              className="border border-black p-0.5 text-left text-[7pt] h-3"
-                              style={{ padding: "2px 4px" }}
-                            >
-                              {partDetail}
-                            </td>
-                            <td
-                              className="border border-black p-0.5 text-left h-3"
-                              style={{ padding: "2px 4px" }}
-                            >
-                              {partAmount}
-                            </td>
-                          </tr>,
-                        );
-                      }
-                    }
-
-                    // Totals row only on the LAST page (it covers all pages)
-                    if (totalRows > 0 && isLastPage) {
-                      rows.push(
-                        <tr key="totals">
-                          <td
-                            className="border border-black p-0.5 font-semibold"
-                            style={{ padding: "2px 4px" }}
-                            colSpan={2}
-                          >
-                            Total Labor Cost: {phpCurrency(jobTotal)}
-                          </td>
-                          <td
-                            className="border border-black p-0.5 font-semibold"
-                            style={{ padding: "2px 4px" }}
-                            colSpan={4}
-                          >
-                            Total Parts Cost: {phpCurrency(partsTotal)}
-                          </td>
-                        </tr>,
-                      );
-                    }
-
-                    return rows;
-                  })()}
-                </tbody>
-              </table>
-
-              {isLastPage && (
-                <>
-                  {/* Grand Total */}
-                  <div className="flex justify-between items-center border border-black border-t-0 py-1">
-                    <div className="font-bold ml-1" style={{ fontSize: "10pt" }}>
-                      Grand Total: {phpCurrency(grandTotal)}
-                    </div>
-                  </div>
-                </>
-              )}
+              <div className="flex">
+                <span className="font-bold w-28">Date:</span>
+                <span className="border-b border-black flex-1">
+                  {data.date ? formatDate(new Date(data.date)) : "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Engine/Frame No.:</span>
+                <span className="border-b border-black flex-1">
+                  {data.engineFrameNo || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Branch Name:</span>
+                <span className="border-b border-black flex-1">
+                  {branchName}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Mileage:</span>
+                <span className="border-b border-black flex-1">
+                  {data.mileage || 0} km
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Customer Name:</span>
+                <span className="border-b border-black flex-1">
+                  {data.customerName || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Purchased Date:</span>
+                <span className="border-b border-black flex-1">
+                  {data.purchaseDate
+                    ? formatDate(new Date(data.purchaseDate))
+                    : "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Contact Number:</span>
+                <span className="border-b border-black flex-1">
+                  {data.contact || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Estimated Repair Time:</span>
+                <span className="border-b border-black flex-1">
+                  {data.estimatedRepairTime || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Model:</span>
+                <span className="border-b border-black flex-1">
+                  {data.model || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Repair Start Time:</span>
+                <span className="border-b border-black flex-1">
+                  {data.repairStart || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Address:</span>
+                <span className="border-b border-black flex-1">
+                  {data.address || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Repair End Time:</span>
+                <span className="border-b border-black flex-1">
+                  {data.repairEnd || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Category:</span>
+                <span className="border-b border-black flex-1">
+                  {data.remarks || "N/A"}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-24">Mechanic Name:</span>
+                <span className="border-b border-black flex-1">
+                  {mechanicNames}
+                </span>
+              </div>
+              <div className="flex">
+                <span className="font-bold w-28">Dealers Name:</span>
+                <span className="border-b border-black flex-1">
+                  {data.dealersName || "N/A"}
+                </span>
+              </div>
             </div>
-            )}
+          </div>
 
-            {isLastPage && (
-              <>
-                <NextServiceScheduleView data={data} />
+          <div data-measure="cont-header">
+            <div className="flex justify-between items-center mb-0.5 w-full">
+              <div className="flex-1 font-bold text-[9px]">
+                {data.transactionCode}
+              </div>
+              <div className="h-10 w-24" />
+              <div className="flex-1" />
+            </div>
+          </div>
 
-                {/* Footer Note */}
-                <p
-                  className="mt-2 text-center float-left"
-                  style={{ fontSize: "6pt" }}
-                >
-                  Printed on: {format(new Date(), "MMMM dd, yyyy hh:mm a")}
-                </p>
-              </>
-            )}
+          <div data-measure="diag-ok" className="mb-1 text-xs w-full">
+            <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 text-[7.5pt]">
+              TRIMOTORS&apos; DIAGNOSIS
+            </h3>
+            <div className="border-[0.1px] border-black p-1 text-center">
+              <p className="font-semibold">All diagnosis are OK</p>
+            </div>
+          </div>
 
-            {index === 1 && (
-              <>
-                <span
-                  className="absolute bottom-4 right-1 text-xs"
-                  style={{ fontSize: "7pt" }}
+          <div data-measure="diag-head" className="mb-1 text-xs w-full">
+            <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 text-[7.5pt]">
+              TRIMOTORS&apos; DIAGNOSIS
+            </h3>
+          </div>
+          <table
+            className="w-full border-collapse"
+            style={{ fontSize: "7pt", lineHeight: "1" }}
+          >
+            <tbody>
+              {Array.from({ length: totalNgPairs }).map((_, pairIdx) => {
+                const a = diagnosisItems[pairIdx * 2];
+                const b = diagnosisItems[pairIdx * 2 + 1];
+                return (
+                  <tr key={pairIdx} data-measure="diag-row">
+                    <td className="border-[0.1px] border-black p-px w-[19%]">
+                      {a ? getDiagnosisLabel(a.title) : ""}
+                    </td>
+                    <td className="border-[0.1px] border-black p-px w-[31%]">
+                      {a &&
+                        `${a.status?.toUpperCase() || "N/A"}${a.remarks ? ` - ${a.remarks}` : ""}`}
+                    </td>
+                    <td className="border-[0.1px] border-black p-px w-[19%]">
+                      {b ? getDiagnosisLabel(b.title) : ""}
+                    </td>
+                    <td className="border-[0.1px] border-black p-px w-[31%]">
+                      {b &&
+                        `${b.status?.toUpperCase() || "N/A"}${b.remarks ? ` - ${b.remarks}` : ""}`}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div
+            data-measure="job-head"
+            style={{ fontSize: "7pt", lineHeight: "1" }}
+          >
+            <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 text-[6.5pt]">
+              JOB ORDER
+            </h3>
+            <div className="flex gap-1 w-full">
+              <div className="w-[42%] border-[0.1px] border-black p-px text-[6.5pt]">
+                Specific Job(s) Request
+              </div>
+              <div className="w-[58%] border-[0.1px] border-black p-px text-[7.5pt]">
+                Parts Used
+              </div>
+            </div>
+          </div>
+
+          {Array.from({ length: totalJobRows }).map((_, i) => {
+            const job = allJobs[i];
+            const part = allParts[i];
+            const jobLabel = job?.category || "";
+            const jobBrand =
+              job?.part_brand?.toLowerCase() !== "n/a"
+                ? ` - ${job?.part_brand || ""}`
+                : "";
+            const partDetail = part ? formatPartDetail(part) : "";
+
+            return (
+              <div key={i} data-measure="job-row" className="flex gap-1 w-full">
+                <table
+                  className="w-[42%] border-collapse"
+                  style={{ fontSize: "7pt", lineHeight: "1" }}
                 >
-                  {WEBSITE_URL}
-                </span>
-                <span
-                  className="absolute bottom-1 right-1 text-xs"
-                  style={{ fontSize: "8pt" }}
+                  <tbody>
+                    <tr>
+                      <td
+                        className="border-[0.1px] border-black align-top"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt] leading-[1.2] block">
+                          {job ? `✓ ${jobLabel}${jobBrand}` : "\u00A0"}
+                        </span>
+                      </td>
+                      <td
+                        className="border-[0.1px] border-black w-12 whitespace-nowrap"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt]">
+                          {job ? formatCurrency(job.amount) : ""}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <table
+                  className="w-[58%] border-collapse"
+                  style={{
+                    fontSize: "6pt",
+                    lineHeight: "1",
+                    tableLayout: "fixed",
+                  }}
                 >
-                  Customer's Copy
-                </span>
-              </>
+                  <colgroup>
+                    <col style={{ width: "27%" }} />
+                    <col style={{ width: "9%" }} />
+                    <col style={{ width: "42%" }} />
+                    <col style={{ width: "22%" }} />
+                  </colgroup>
+                  <tbody>
+                    <tr>
+                      <td
+                        className="border-[0.1px] border-black align-top"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt] leading-[1.2] block">
+                          {part ? `✓ ${part.category}` : "\u00A0"}
+                        </span>
+                      </td>
+                      <td
+                        className="border-[0.1px] border-black text-center"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt]">
+                          {part?.quantity || ""}
+                        </span>
+                      </td>
+                      <td
+                        className="border-[0.1px] border-black align-top overflow-hidden"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt] leading-[1.2] block">
+                          {partDetail}
+                        </span>
+                      </td>
+                      <td
+                        className="border-[0.1px] border-black whitespace-nowrap"
+                        style={{ padding: "1px 3px" }}
+                      >
+                        <span className="text-[7.5pt]">
+                          {part ? formatCurrency(part.amount) : ""}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
+
+          <div data-measure="footer" className="w-full">
+            <div className="border-b border-black p-0.5 text-[7.5pt]">
+              Total
+            </div>
+            <div
+              className="border-[0.1px] border-black py-0.5"
+              style={{ fontSize: "10pt" }}
+            >
+              Grand Total: {phpCurrency(grandTotal)}
+            </div>
+            <div className="py-1 w-full">
+              Your Next Service Schedule is: N/A
+            </div>
+            <div className="flex mt-1 w-full">
+              <span className="font-bold mr-2">General Remarks:</span>
+              <span className="underline flex-1">
+                {data.generalRemarks || "N/A"}
+              </span>
+            </div>
+            <div
+              className="mt-0.5 grid grid-cols-3 gap-2 w-full"
+              style={{ fontSize: "7.5pt", lineHeight: "1" }}
+            >
+              <div className="p-0.5">
+                <div className="h-4" />
+                <p className="mb-2">Prepared by:</p>
+                <p>{data.serviceAdvisor || "N/A"}</p>
+                <p style={{ fontSize: "7pt" }}>(Signature Over Printed Name)</p>
+                <p style={{ fontSize: "7pt" }}>Salesrep/Service Advisor</p>
+              </div>
+            </div>
+            <div className="flex mt-2 w-full" style={{ fontSize: "8pt" }}>
+              Receipt #:
+            </div>
+            <div className="flex mt-1 w-full" style={{ fontSize: "8pt" }}>
+              Cashier&apos;s Signature:
+            </div>
+            {data.reasonForCancellation && (
+              <p className="mt-0.5 text-center" style={{ fontSize: "8pt" }}>
+                {data.reasonForCancellation}
+              </p>
             )}
           </div>
         </div>
-      ))}
-    </div>
+      )}
+
+      {/* Rendered Sheets (All pages rendered simultaneously in print mode) */}
+      <div className={isReprint ? "print-sheets-container w-full" : "w-full"}>
+        {sheetsToRender.map(({ page, pageIndex, isFirstPage, isLastPage }) => {
+          const showJobTable =
+            !isReprint ||
+            page.jobEnd > page.jobStart ||
+            (isLastPage && hasNoItems);
+
+          const filteredJobs = isReprint
+            ? allJobs.slice(page.jobStart, page.jobEnd)
+            : allJobs;
+          const filteredParts = isReprint
+            ? allParts.slice(page.jobStart, page.jobEnd)
+            : allParts;
+          const maxItems = Math.max(filteredJobs.length, filteredParts.length);
+
+          return (
+            <div
+              key={`sheet_${pageIndex}`}
+              className={isReprint ? "print-sheet" : "w-full"}
+            >
+              {Array.from({ length: isReprint ? 2 : 1 }).map((_, copyIndex) => (
+                <div
+                  key={`copy_${copyIndex}`}
+                  className={`jo-rotate-wrapper ${!isReprint ? "w-full" : ""}`}
+                >
+                  <div
+                    className="jo-rotate-content p-1 font-sans bg-white border border-black text-black leading-tight box-border relative w-full"
+                    style={
+                      isReprint
+                        ? {
+                            fontSize: "7.5pt",
+                            lineHeight: "1.15",
+                            overflow: "hidden",
+                          }
+                        : { width: "100%" }
+                    }
+                  >
+                    <div className="flex flex-col justify-center items-center mb-0.5 w-full">
+                      <div className="flex justify-between items-center w-full">
+                        <div className="flex-1 font-bold text-[9px]">
+                          {data.transactionCode}
+                        </div>
+                        <img
+                          src="/smct-header.jpg"
+                          alt="Company Logo"
+                          className="h-10 w-auto"
+                        />
+                        <div className="flex-1 flex justify-end items-center">
+                          <h3 className="text-right font-bold">
+                            {`${branchCode}-${data.jobOrderNumber || "N/A"}`}
+                          </h3>
+                        </div>
+                      </div>
+
+                      {isFirstPage && (
+                        <h2
+                          className="font-bold border-t border-b border-black py-0.5 my-0.5 text-center w-full"
+                          style={
+                            isReprint
+                              ? { fontSize: "8pt", lineHeight: "1" }
+                              : {}
+                          }
+                        >
+                          VEHICLE CHECKLIST
+                        </h2>
+                      )}
+                    </div>
+
+                    {isFirstPage && (
+                      <div
+                        className="mb-1 grid grid-cols-2 gap-x-2 gap-y-0.5 w-full"
+                        style={{
+                          fontSize: isReprint ? "7.5pt" : "9pt",
+                          lineHeight: "1",
+                        }}
+                      >
+                        <div className="flex">
+                          <span className="font-bold w-28">Date:</span>
+                          <span className="border-b border-black flex-1">
+                            {data.date
+                              ? formatDate(new Date(data.date))
+                              : "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-24">
+                            Engine/Frame No.:
+                          </span>
+                          <span className="border-b border-black flex-1">
+                            {data.engineFrameNo || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-28">Branch Name:</span>
+                          <span className="border-b border-black flex-1">
+                            {branchName}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-24">Mileage:</span>
+                          <span className="border-b border-black flex-1">
+                            {data.mileage || 0} km
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-28">Customer Name:</span>
+                          <span className="border-b border-black flex-1">
+                            {data.customerName || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-24">
+                            Purchased Date:
+                          </span>
+                          <span className="border-b border-black flex-1">
+                            {data.purchaseDate
+                              ? formatDate(new Date(data.purchaseDate))
+                              : "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-28">
+                            Contact Number:
+                          </span>
+                          <span className="border-b border-black flex-1">
+                            {data.contact || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-24">
+                            Estimated Repair Time:
+                          </span>
+                          <span className="border-b border-black flex-1">
+                            {data.estimatedRepairTime || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-28">Model:</span>
+                          <span className="border-b border-black flex-1">
+                            {data.model || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-24">
+                            Repair Start Time:
+                          </span>
+                          <span className="border-b border-black flex-1">
+                            {data.repairStart || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-28">Address:</span>
+                          <span className="border-b border-black flex-1">
+                            {data.address || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-24">
+                            Repair End Time:
+                          </span>
+                          <span className="border-b border-black flex-1">
+                            {data.repairEnd || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-28">Category:</span>
+                          <span className="border-b border-black flex-1">
+                            {data.remarks || "N/A"}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-24">Mechanic Name:</span>
+                          <span className="border-b border-black flex-1">
+                            {mechanicNames}
+                          </span>
+                        </div>
+                        <div className="flex">
+                          <span className="font-bold w-28">Dealers Name:</span>
+                          <span className="border-b border-black flex-1">
+                            {data.dealersName || "N/A"}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Diagnosis Section */}
+                    {!isReprint ? (
+                      <div className="mb-1 text-xs w-full">
+                        <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[7.5pt]">
+                          TRIMOTORS&apos; DIAGNOSIS
+                        </h3>
+
+                        {diagnosisItems.length > 0 ? (
+                          <table
+                            className="w-full border-collapse border-[0.1px] border-black my-0"
+                            style={{ fontSize: "9pt", lineHeight: "1" }}
+                          >
+                            <thead>
+                              <tr className="bg-gray-40">
+                                <th className="border-[0.1px] border-black p-0.5 text-left">
+                                  Diagnosis Item
+                                </th>
+                                <th className="border-[0.1px] border-black p-0.5 text-center">
+                                  Status
+                                </th>
+                                <th className="border-[0.1px] border-black p-0.5 text-left">
+                                  Remarks
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {diagnosisItems.map((item) => (
+                                <tr key={item.id}>
+                                  <td className="border-[0.1px] border-black p-px w-1/3">
+                                    {getDiagnosisLabel(item.title)}
+                                  </td>
+                                  <td className="border-[0.1px] border-black p-px text-center font-bold text-red-600 w-1/3">
+                                    {item.status?.toUpperCase() || "N/A"}
+                                  </td>
+                                  <td className="border-[0.1px] border-black p-px w-1/3">
+                                    {item.remarks || "N/A"}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        ) : (
+                          <div className="border-[0.1px] border-black p-1 text-center">
+                            <p className="font-semibold">
+                              All diagnosis are OK
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        {isFirstPage && diagnosisItems.length === 0 && (
+                          <div className="mb-1 text-xs w-full">
+                            <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[7.5pt]">
+                              TRIMOTORS&apos; DIAGNOSIS
+                            </h3>
+                            <div className="border-[0.1px] border-black p-1 text-center">
+                              <p className="font-semibold">
+                                All diagnosis are OK
+                              </p>
+                            </div>
+                          </div>
+                        )}
+
+                        {page.ngEnd > page.ngStart &&
+                          (() => {
+                            const slice = diagnosisItems.slice(
+                              page.ngStart * 2,
+                              page.ngEnd * 2,
+                            );
+                            const pairs: any[][] = [];
+                            for (let i = 0; i < slice.length; i += 2) {
+                              pairs.push(slice.slice(i, i + 2));
+                            }
+
+                            const renderCells = (item?: any) => (
+                              <>
+                                <td className="border-[0.1px] border-black p-px w-[19%]">
+                                  {item ? getDiagnosisLabel(item.title) : ""}
+                                </td>
+                                <td className="border-[0.1px] border-black p-px w-[31%]">
+                                  {item && (
+                                    <>
+                                      <b className="text-red-600 text-center">
+                                        {item.status?.toUpperCase() || "N/A"}
+                                      </b>
+                                      {item.remarks ? ` - ${item.remarks}` : ""}
+                                    </>
+                                  )}
+                                </td>
+                              </>
+                            );
+
+                            return (
+                              <div className="mb-1 text-xs w-full">
+                                <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[7.5pt]">
+                                  TRIMOTORS&apos; DIAGNOSIS
+                                  {isFirstPage ? "" : " (continued)"}
+                                </h3>
+                                <table
+                                  className="w-full border-collapse border-[0.1px] border-black my-0"
+                                  style={{ fontSize: "7pt", lineHeight: "1" }}
+                                >
+                                  <tbody>
+                                    {pairs.map((pair, idx) => (
+                                      <tr key={idx}>
+                                        {renderCells(pair[0])}
+                                        {renderCells(pair[1])}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            );
+                          })()}
+                      </>
+                    )}
+
+                    {/* Job Order Section */}
+                    {showJobTable && (
+                      <div
+                        className="mb-0.5 text-xs w-full"
+                        style={
+                          isReprint ? { fontSize: "7pt", lineHeight: "1" } : {}
+                        }
+                      >
+                        <h3 className="font-bold text-center border-[0.1px] border-black py-0.5 bg-gray-100 text-[6.5pt]">
+                          JOB ORDER
+                        </h3>
+                        <div className="flex gap-1 w-full">
+                          <table
+                            className="w-[42%] border-collapse border-[0.1px] border-black"
+                            style={{
+                              fontSize: isReprint ? "7pt" : "9pt",
+                              lineHeight: "1",
+                            }}
+                          >
+                            <thead>
+                              <tr>
+                                <th className="border-[0.1px] border-black p-px text-left text-[6.5pt]">
+                                  Specific Job(s) Request
+                                </th>
+                                <th className="border-[0.1px] border-black p-px text-center w-12 text-[6.5pt] whitespace-nowrap">
+                                  Amount
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {Array.from({ length: maxItems }).map((_, i) => {
+                                const job = filteredJobs[i];
+                                if (job) {
+                                  const jobLabel = job.category || "";
+                                  const jobBrand =
+                                    job.part_brand?.toLowerCase() !== "n/a"
+                                      ? ` - ${job.part_brand}`
+                                      : "";
+
+                                  return (
+                                    <tr
+                                      key={`job_${i}`}
+                                      className="break-inside-avoid"
+                                    >
+                                      <td
+                                        className="border-[0.1px] border-black align-top"
+                                        style={{ padding: "1px 3px" }}
+                                      >
+                                        <span className="text-[7.5pt] leading-[1.2] block">
+                                          ✓ {jobLabel}
+                                          {jobBrand}
+                                        </span>
+                                      </td>
+                                      <td
+                                        className="border-[0.1px] border-black text-left align-top whitespace-nowrap"
+                                        style={{ padding: "1px 3px" }}
+                                      >
+                                        <span className="text-[7.5pt]">
+                                          {formatCurrency(job.amount)}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                }
+                                return (
+                                  <tr
+                                    key={`job_empty_${i}`}
+                                    className="break-inside-avoid"
+                                  >
+                                    <td
+                                      className="border-[0.1px] border-black"
+                                      style={{
+                                        padding: "1px 3px",
+                                        height: "14px",
+                                      }}
+                                    />
+                                    <td
+                                      className="border-[0.1px] border-black"
+                                      style={{
+                                        padding: "1px 3px",
+                                        height: "14px",
+                                      }}
+                                    />
+                                  </tr>
+                                );
+                              })}
+
+                              {isLastPage && (
+                                <tr key="job_totals">
+                                  <td className="border-b border-black p-0.5 font-semibold text-[7.5pt]">
+                                    Total Labor Cost:
+                                  </td>
+                                  <td className="border-b border-black p-0.5 font-semibold text-[7.5pt] whitespace-nowrap">
+                                    {phpCurrency(jobTotal)}
+                                  </td>
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+
+                          <table
+                            className="w-[58%] border-collapse border-[0.1px] border-black"
+                            style={{
+                              fontSize: isReprint ? "6pt" : "9pt",
+                              lineHeight: "1",
+                              tableLayout: "fixed",
+                            }}
+                          >
+                            <colgroup>
+                              <col style={{ width: "27%" }} />
+                              <col style={{ width: "9%" }} />
+                              <col style={{ width: "42%" }} />
+                              <col style={{ width: "22%" }} />
+                            </colgroup>
+                            <thead>
+                              <tr>
+                                <th className="border-[0.1px] border-black p-px text-left text-[7.5pt]">
+                                  Parts Used
+                                </th>
+                                <th className="border-[0.1px] border-black p-px text-center text-[7.5pt] whitespace-nowrap">
+                                  Qty
+                                </th>
+                                <th className="border-[0.1px] border-black p-px text-left text-[7.5pt]">
+                                  Brand / Part No.
+                                </th>
+                                <th className="border-[0.1px] border-black p-px text-center text-[7.5pt] whitespace-nowrap">
+                                  Amount
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {Array.from({ length: maxItems }).map((_, i) => {
+                                const part = filteredParts[i];
+                                if (part) {
+                                  const partDetail = formatPartDetail(part);
+                                  return (
+                                    <tr
+                                      key={`part_${i}`}
+                                      className="break-inside-avoid"
+                                    >
+                                      <td
+                                        className="border-[0.1px] border-black align-top"
+                                        style={{ padding: "1px 3px" }}
+                                      >
+                                        <span className="text-[7.5pt] leading-[1.2] block">
+                                          ✓ {part.category}
+                                        </span>
+                                      </td>
+                                      <td
+                                        className="border-[0.1px] border-black text-center align-top whitespace-nowrap"
+                                        style={{ padding: "1px 3px" }}
+                                      >
+                                        <span className="text-[7.5pt]">
+                                          {part.quantity || ""}
+                                        </span>
+                                      </td>
+                                      <td
+                                        className="border-[0.1px] border-black text-left align-top overflow-hidden"
+                                        style={{ padding: "1px 3px" }}
+                                      >
+                                        <span className="text-[7.5pt] leading-[1.2] block">
+                                          {partDetail || ""}
+                                        </span>
+                                      </td>
+                                      <td
+                                        className="border-[0.1px] border-black text-left align-top whitespace-nowrap"
+                                        style={{ padding: "1px 3px" }}
+                                      >
+                                        <span className="text-[7.5pt]">
+                                          {formatCurrency(part.amount)}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                }
+                                return (
+                                  <tr
+                                    key={`part_empty_${i}`}
+                                    className="break-inside-avoid"
+                                  >
+                                    <td
+                                      className="border-[0.1px] border-black"
+                                      style={{
+                                        padding: "1px 3px",
+                                        height: "14px",
+                                      }}
+                                    />
+                                    <td
+                                      className="border-[0.1px] border-black"
+                                      style={{
+                                        padding: "1px 3px",
+                                        height: "14px",
+                                      }}
+                                    />
+                                    <td
+                                      className="border-[0.1px] border-black"
+                                      style={{
+                                        padding: "1px 3px",
+                                        height: "14px",
+                                      }}
+                                    />
+                                    <td
+                                      className="border-[0.1px] border-black"
+                                      style={{
+                                        padding: "1px 3px",
+                                        height: "14px",
+                                      }}
+                                    />
+                                  </tr>
+                                );
+                              })}
+
+                              {isLastPage && (
+                                <tr key="part_totals">
+                                  <td
+                                    className="border-b border-black p-0.5 font-semibold text-[7.5pt]"
+                                    colSpan={3}
+                                  >
+                                    Total Parts Cost:
+                                  </td>
+                                  <td className="border-b border-black p-0.5 font-semibold text-[7.5pt] whitespace-nowrap">
+                                    {phpCurrency(partsTotal)}
+                                  </td>
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {isLastPage && (
+                          <>
+                            <div className="flex justify-between items-center border-[0.1px] border-black border-t-0 py-0.5 w-full">
+                              <div
+                                className="font-bold ml-1"
+                                style={{ fontSize: "10pt" }}
+                              >
+                                Grand Total: {phpCurrency(grandTotal)}
+                              </div>
+                            </div>
+
+                            <div className="py-1 w-full">
+                              <span className="font-bold mr-2">
+                                Your Next Service Schedule is:
+                              </span>
+                              <span className="underline inline-block">
+                                {data.nextScheduleDate
+                                  ? formatDate(new Date(data.nextScheduleDate))
+                                  : "N/A"}
+                              </span>
+                              <span> or </span>
+                              <span className="underline inline-block">
+                                {data.nextScheduleKms || "N/A"}
+                              </span>
+                              <span> kms (whichever comes first)</span>
+                            </div>
+
+                            <div className="flex mt-1 w-full">
+                              <span className="font-bold mr-2">
+                                General Remarks:
+                              </span>
+                              <span className="underline flex-1">
+                                {data.generalRemarks || "N/A"}
+                              </span>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Signatures & Receipt Footer (Last Page Only) */}
+                    {isLastPage && (
+                      <>
+                        <div
+                          className="mt-0.5 grid grid-cols-3 gap-2 text-xs w-full"
+                          style={{
+                            fontSize: isReprint ? "7.5pt" : "9pt",
+                            lineHeight: "1",
+                          }}
+                        >
+                          <div className="text-center p-0.5">
+                            <div className="mb-0.5 pb-0.5 h-4" />
+                            <p
+                              className="text-left mb-2"
+                              style={{ fontSize: isReprint ? "7.5pt" : "9pt" }}
+                            >
+                              Prepared by:
+                            </p>
+                            <p className="underline">
+                              {data.serviceAdvisor || "N/A"}
+                            </p>
+                            <p
+                              className="text-gray-600"
+                              style={{ fontSize: isReprint ? "7pt" : "9pt" }}
+                            >
+                              (Signature Over Printed Name)
+                            </p>
+                            <p style={{ fontSize: isReprint ? "7pt" : "9pt" }}>
+                              Salesrep/Service Advisor
+                            </p>
+                          </div>
+                          <div className="text-center p-0.5">
+                            <div className="mb-0.5 pb-0.5 h-4" />
+                            <p
+                              className="text-left mb-2"
+                              style={{ fontSize: isReprint ? "7.5pt" : "9pt" }}
+                            >
+                              Checked by:
+                            </p>
+                            <p className="underline">
+                              {data.branchManager || "N/A"}
+                            </p>
+                            <p
+                              className="text-gray-600"
+                              style={{ fontSize: isReprint ? "7pt" : "9pt" }}
+                            >
+                              (Signature Over Printed Name)
+                            </p>
+                            <p style={{ fontSize: isReprint ? "7pt" : "9pt" }}>
+                              BM/BS
+                            </p>
+                          </div>
+                          <div className="text-center p-0.5">
+                            <div className="mb-0.5 pb-0.5 h-4" />
+                            <p
+                              className="text-left mb-2"
+                              style={{ fontSize: isReprint ? "7.5pt" : "9pt" }}
+                            >
+                              Conformed by:
+                            </p>
+                            <p className="underline">
+                              {data.customerName || "N/A"}
+                            </p>
+                            <p
+                              className="text-gray-600"
+                              style={{ fontSize: isReprint ? "7pt" : "9pt" }}
+                            >
+                              (Signature Over Printed Name)
+                            </p>
+                            <p style={{ fontSize: isReprint ? "7pt" : "9pt" }}>
+                              Customer
+                            </p>
+                          </div>
+                        </div>
+
+                        <div
+                          className="flex mt-2 w-full"
+                          style={{ fontSize: "8pt" }}
+                        >
+                          <span className="font-bold mr-2">Receipt #:</span>
+                          <span className="w-30 border-b border-black mt-1">
+                            {data.receiptNumber || ""}
+                          </span>
+                        </div>
+                        <div
+                          className="flex mt-1 w-full"
+                          style={{ fontSize: "8pt" }}
+                        >
+                          <span className="font-bold mr-2">
+                            Cashier&apos;s Signature:
+                          </span>
+                          <span className="w-30 border-b border-black mt-1" />
+                        </div>
+
+                        <p className="absolute inset-0 flex justify-center items-center pointer-events-none z-10">
+                          <span className="text-7xl font-extrabold text-[#DC2626] -rotate-45 opacity-40">
+                            {data.status === "cancelled" ? "CANCELLED" : ""}
+                          </span>
+                        </p>
+
+                        <p
+                          className="mt-0.5 text-center text-[#DC2626] w-full"
+                          style={{ fontSize: "8pt" }}
+                        >
+                          {data.reasonForCancellation || ""}
+                        </p>
+                      </>
+                    )}
+
+                    {isReprint && (
+                      <span
+                        className="absolute bottom-1 left-1 font-semibold"
+                        style={{ fontSize: "7pt" }}
+                      >
+                        Page {pageIndex + 1} of {totalPages}
+                      </span>
+                    )}
+
+                    {isReprint && copyIndex === 1 && (
+                      <>
+                        <span
+                          className="absolute bottom-4 right-1 text-xs"
+                          style={{ fontSize: "7pt" }}
+                        >
+                          {WEBSITE_URL}
+                        </span>
+                        <span
+                          className="absolute bottom-1 right-1 text-xs"
+                          style={{ fontSize: "7pt" }}
+                        >
+                          Customer&apos;s Copy
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 };
 
