@@ -79,7 +79,7 @@ export default function TicketBaseContent() {
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [users, setUsers] = useState<any[]>([]);
   const [filterItems, setFilterItems] = useState<FilterItemsType>({
-    status: "ALL",
+    status: "PENDING",
     month: "ALL",
     year: "ALL",
     user_id: "ALL",
